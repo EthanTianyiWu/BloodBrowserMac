@@ -1,0 +1,21 @@
+name: Build macOS Apple Silicon DMG
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-arm64:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build .app and .dmg (arm64)
+        run: ./scripts/build_dmg.sh
+
+      - name: Upload DMG Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BloodBrowser-arm64-dmg
+          path: dist/BloodBrowser-arm64.dmg
