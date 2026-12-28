@@ -15,20 +15,45 @@ final class BloodEngineService: ObservableObject {
         "http://127.0.0.1:\(serverPort)"
     }
 
+    var usingBundledBinary: Bool {
+        guard let bundled = Bundle.main.resourceURL?.appendingPathComponent("bin/blood-browser").path else {
+            return false
+        }
+        return FileManager.default.isExecutableFile(atPath: bundled)
+    }
+
+    private func isolatedSandboxURL() -> URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let dir = base.appendingPathComponent("Hydrogen/blood-sandbox", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func isolatedEnvironment(sandbox: URL) -> [String: String] {
+        // 最小化隔离环境：不继承用户敏感环境变量，HOME 与 TMPDIR 均隔离至沙盒目录，不接触钥匙串与主浏览器 Cookie
+        return [
+            "HOME": sandbox.path,
+            "TMPDIR": sandbox.path,
+            "PATH": "/usr/bin:/bin",
+            "LANG": "en_US.UTF-8"
+        ]
+    }
+
     func resolvedBinaryPath() -> String? {
         let fm = FileManager.default
-        let appManaged = storage.localBloodBinaryURL.path
-        if fm.isExecutableFile(atPath: appManaged) {
-            return appManaged
-        }
-
-        // 若 App Bundle 内置了 binary，则优先使用
+        // 优先使用随 App 打包内置的最新 blood-browser 内核
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("bin/blood-browser").path,
            fm.isExecutableFile(atPath: bundled) {
             return bundled
         }
 
-        // 检查常见 PATH 安装位置
+        let appManaged = storage.localBloodBinaryURL.path
+        if fm.isExecutableFile(atPath: appManaged) {
+            return appManaged
+        }
+
+        // 兜底检查常见 PATH 安装位置
         let candidates = [
             "/usr/local/bin/blood-browser",
             "/opt/homebrew/bin/blood-browser",
@@ -58,6 +83,9 @@ final class BloodEngineService: ObservableObject {
         process.executableURL = URL(fileURLWithPath: binPath)
         // 启动本地 HTTP/CDP 服务（若 upstream CLI 参数变化，自动回退为 CLI 单次调用）
         process.arguments = ["serve", "--port", "\(serverPort)"]
+        let sandbox = isolatedSandboxURL()
+        process.currentDirectoryURL = sandbox
+        process.environment = isolatedEnvironment(sandbox: sandbox)
 
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -154,9 +182,19 @@ final class BloodEngineService: ObservableObject {
     private func runCommand(executable: String, arguments: [String]) async -> String {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
+                let sandbox = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("Hydrogen/blood-sandbox", isDirectory: true)
+                    ?? FileManager.default.temporaryDirectory
+                try? FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: executable)
                 proc.arguments = arguments
+                proc.currentDirectoryURL = sandbox
+                proc.environment = [
+                    "HOME": sandbox.path,
+                    "TMPDIR": sandbox.path,
+                    "PATH": "/usr/bin:/bin",
+                    "LANG": "en_US.UTF-8"
+                ]
                 let pipe = Pipe()
                 proc.standardOutput = pipe
                 proc.standardError = Pipe()

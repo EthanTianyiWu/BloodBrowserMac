@@ -34,7 +34,7 @@ struct SettingsSheetView: View {
                         .foregroundColor(.secondary.opacity(0.85))
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("v2.9.0 · macOS")
+                    Text("v3.0.0 · macOS")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundColor(.secondary)
                 }
@@ -95,6 +95,7 @@ struct SettingsSheetView: View {
                             }
                         } else if selectedSection == 1 {
                             settingsCard("安全防护机制") {
+                                Toggle("静默智能分流（遇到登录/验证/音视频后台切至 WebKit）", isOn: $store.silentEngineRouting)
                                 Toggle("内置广告图层与追踪器屏蔽（WebKit 原生拦截）", isOn: $store.adBlockEnabled)
                                 Toggle("HTTPS-First 自动升级（外部 HTTP 自动升为加密）", isOn: $store.httpsOnlyMode)
                                 Text("已启用：Apple 安全浏览钓鱼防护、禁止危险 javascript:/vbscript: 协议跳转、禁止跨文件访问、真实 Safari UA 防止误判机器人。")

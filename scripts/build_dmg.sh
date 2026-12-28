@@ -7,7 +7,7 @@ BUNDLE_NAME="${APP_NAME}.app"
 if [ -n "${GITHUB_REF_NAME:-}" ]; then
   APP_VERSION="${GITHUB_REF_NAME}"
 else
-  PLIST_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist 2>/dev/null || echo "2.9.0")
+  PLIST_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist 2>/dev/null || echo "3.0.0")
   APP_VERSION="v${PLIST_VER}"
 fi
 DMG_NAME="${APP_NAME}-${APP_VERSION}-arm64.dmg"
@@ -56,11 +56,42 @@ fi
 [ -f "Resources/AppIcon-Light-1024.png" ] && cp "Resources/AppIcon-Light-1024.png" "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon-Light-1024.png"
 [ -f "Resources/AppIcon-Dark-1024.png" ] && cp "Resources/AppIcon-Dark-1024.png" "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon-Dark-1024.png"
 
-# 可选：若本机已安装 blood-browser 内核，则一并内置进 App Bundle
-if command -v blood-browser >/dev/null 2>&1; then
-    echo "==> 检测到本机 blood-browser 内核，正在内置进 App Bundle..."
-    cp "$(command -v blood-browser)" "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/bin/blood-browser"
-    chmod +x "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/bin/blood-browser"
+# 自动拉取上游 context-dot-dev/blood-browser 最新 macOS arm64 内核并内置进 App Bundle
+BUNDLE_BIN="${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/bin/blood-browser"
+echo "==> 正在从 GitHub 获取最新 blood-browser (arm64) 内核..."
+ASSET_URL=$(curl -fsSL "https://api.github.com/repos/context-dot-dev/blood-browser/releases/latest" 2>/dev/null | python3 -c "
+import sys, json
+try:
+    data = json.load(sys.stdin)
+    for a in data.get('assets', []):
+        n = a.get('name', '').lower()
+        if ('darwin' in n or 'macos' in n) and 'arm64' in n and n.endswith('.gz'):
+            print(a.get('browser_download_url', ''))
+            break
+except Exception:
+    pass
+" || true)
+
+if [ -n "${ASSET_URL}" ]; then
+    echo "   下载: ${ASSET_URL}"
+    if curl -fsSL "${ASSET_URL}" -o "${DIST_DIR}/blood-browser.gz"; then
+        gunzip -f "${DIST_DIR}/blood-browser.gz"
+        if file "${DIST_DIR}/blood-browser" | grep -qi "Mach-O"; then
+            mv "${DIST_DIR}/blood-browser" "${BUNDLE_BIN}"
+            chmod +x "${BUNDLE_BIN}"
+            echo "   ✅ 已成功内置最新 blood-browser 内核到 ${BUNDLE_BIN}"
+        else
+            echo "   ⚠️ 下载文件不是有效的 Mach-O 可执行文件，跳过内置"
+            rm -f "${DIST_DIR}/blood-browser"
+        fi
+    fi
+fi
+
+# 若网络不可用，则兜底尝试拷贝本机已安装的 blood-browser
+if [ ! -x "${BUNDLE_BIN}" ] && command -v blood-browser >/dev/null 2>&1; then
+    echo "==> 回退使用本机 blood-browser 内核进行内置..."
+    cp "$(command -v blood-browser)" "${BUNDLE_BIN}"
+    chmod +x "${BUNDLE_BIN}"
 fi
 
 echo "==> 3. 进行本地 Ad-hoc 签名..."

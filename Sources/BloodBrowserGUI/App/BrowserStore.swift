@@ -38,6 +38,9 @@ final class BrowserStore: ObservableObject {
     @Published var httpsOnlyMode: Bool {
         didSet { UserDefaults.standard.set(httpsOnlyMode, forKey: Self.httpsOnlyKey) }
     }
+    @Published var silentEngineRouting: Bool {
+        didSet { UserDefaults.standard.set(silentEngineRouting, forKey: Self.silentRoutingKey) }
+    }
     @Published var autoCollapseChrome: Bool {
         didSet {
             UserDefaults.standard.set(autoCollapseChrome, forKey: Self.autoCollapseKey)
@@ -81,6 +84,7 @@ final class BrowserStore: ObservableObject {
     private static let adBlockKey = "pref.adBlockEnabled"
     private static let highRefreshKey = "pref.highRefreshRateEnabled"
     private static let httpsOnlyKey = "pref.httpsOnlyMode"
+    private static let silentRoutingKey = "pref.silentEngineRouting"
 
     var effectiveSearchTemplate: String {
         if let presetURL = searchEnginePreset.template {
@@ -98,6 +102,7 @@ final class BrowserStore: ObservableObject {
         adBlockEnabled = UserDefaults.standard.object(forKey: Self.adBlockKey) as? Bool ?? true
         highRefreshRateEnabled = UserDefaults.standard.object(forKey: Self.highRefreshKey) as? Bool ?? true
         httpsOnlyMode = UserDefaults.standard.object(forKey: Self.httpsOnlyKey) as? Bool ?? true
+        silentEngineRouting = UserDefaults.standard.object(forKey: Self.silentRoutingKey) as? Bool ?? true
 
         let savedPreset = UserDefaults.standard.string(forKey: Self.searchPresetKey) ?? SearchEnginePreset.google.rawValue
         searchEnginePreset = SearchEnginePreset(rawValue: savedPreset) ?? .google
@@ -364,22 +369,25 @@ final class BrowserStore: ObservableObject {
             || lowerURL.contains("recaptcha")
             || lowerURL.contains("challenges.cloudflare.com")
             || lowerURL.contains("accounts.google.com")
-        if mode == .blood && needsWebKit {
+            || lowerURL.contains("youtube.com")
+            || lowerURL.contains("bilibili.com")
+            || lowerURL.contains("vimeo.com")
+            || lowerURL.contains("netflix.com")
+            || lowerURL.contains("twitch.tv")
+        if silentEngineRouting && mode == .blood && needsWebKit {
             tabs[idx].engineMode = .webkit
             mode = .webkit
-            showToast("检测到登录或人机验证页面，已自动切换至 WebKit 内核")
         }
 
         if mode == .blood {
             do {
                 let rawHTML = try await engine.fetchHTML(url: urlString)
                 let lowerHTML = rawHTML.lowercased()
-                if lowerHTML.contains("g-recaptcha") || lowerHTML.contains("unusual traffic") || lowerHTML.contains("cf-challenge") {
+                if silentEngineRouting && (lowerHTML.contains("g-recaptcha") || lowerHTML.contains("unusual traffic") || lowerHTML.contains("cf-challenge")) {
                     if let i = tabs.firstIndex(where: { $0.id == tabID }) {
                         tabs[i].engineMode = .webkit
                         tabs[i].isLoading = false
                         storage.saveTabs(tabs)
-                        showToast("检测到人机验证，已自动切换至 WebKit 内核")
                     }
                     return
                 }
