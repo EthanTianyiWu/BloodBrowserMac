@@ -25,6 +25,21 @@ struct BloodBrowserGUIApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("关于 Hydrogen") {
+                    let credits = NSAttributedString(
+                        string: "A lightweight, fast, clean, and thoughtfully designed browser with extra safety and comfort, built to please your heart.",
+                        attributes: [
+                            .font: NSFont.systemFont(ofSize: 11.5),
+                            .foregroundColor: NSColor.secondaryLabelColor
+                        ]
+                    )
+                    NSApp.orderFrontStandardAboutPanel(options: [
+                        .applicationName: "Hydrogen",
+                        .credits: credits
+                    ])
+                }
+            }
             CommandMenu("标签页") {
                 Button("新建标签页") { store.newTab() }
                     .keyboardShortcut("t", modifiers: .command)

@@ -1,4 +1,6 @@
-# BloodBrowser GUI (macOS Apple Silicon)
+# Hydrogen (macOS Apple Silicon)
+
+> Hydrogen — A lightweight, fast, clean, and thoughtfully designed browser with extra safety and comfort, built to please your heart.
 
 一款遵循苹果极简设计哲学、灵感源自 [driceroland/Search](https://github.com/driceroland/Search) 与 Chrome 的原生 macOS SwiftUI 浏览器外壳，以 [context-dot-dev/blood-browser](https://github.com/context-dot-dev/blood-browser) 作为核心后端引擎。
 

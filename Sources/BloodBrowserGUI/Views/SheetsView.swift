@@ -28,11 +28,18 @@ struct SettingsSheetView: View {
 
                 Spacer()
 
-                Text("v2.9.0 · macOS")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 14)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Lightweight, fast, clean, and thoughtfully designed — built to please your heart.")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary.opacity(0.85))
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("v2.9.0 · macOS")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 14)
             }
             .frame(width: 168)
             .background(Color.primary.opacity(0.035))
