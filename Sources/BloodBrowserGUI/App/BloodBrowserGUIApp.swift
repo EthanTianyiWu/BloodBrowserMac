@@ -8,10 +8,9 @@ struct BloodBrowserGUIApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
-                .frame(minWidth: 960, minHeight: 620)
+                .frame(minWidth: 1020, minHeight: 660)
         }
-        .windowStyle(.titleBar)
-        .windowToolbarStyle(.unifiedCompact)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandMenu("标签页") {
                 Button("新建标签页") { store.newTab() }
@@ -22,6 +21,8 @@ struct BloodBrowserGUIApp: App {
                 .keyboardShortcut("w", modifiers: .command)
                 Button("重新加载") { store.reloadActiveTab() }
                     .keyboardShortcut("r", modifiers: .command)
+                Button("回到主页") { store.goHome() }
+                    .keyboardShortcut("h", modifiers: [.command, .shift])
                 Button("快速切换标签页") { store.showQuickSwitcher = true }
                     .keyboardShortcut("k", modifiers: .command)
                 Divider()
@@ -34,7 +35,7 @@ struct BloodBrowserGUIApp: App {
                     .keyboardShortcut("e", modifiers: [.command, .shift])
             }
             CommandMenu("浏览器") {
-                Button("书签") { store.showBookmarksPanel = true }
+                Button("收藏夹") { store.showBookmarksPanel = true }
                     .keyboardShortcut("b", modifiers: [.command, .shift])
                 Button("历史记录") { store.showHistoryPanel = true }
                     .keyboardShortcut("y", modifiers: .command)

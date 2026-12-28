@@ -1,6 +1,5 @@
 import Foundation
 
-/// 定时检查 `context-dot-dev/blood-browser` GitHub 仓库最新 Release 并热更新本地后端
 @MainActor
 final class UpdateService: ObservableObject {
     @Published var frequency: UpdateFrequency {
@@ -21,6 +20,11 @@ final class UpdateService: ObservableObject {
             }
         }
     }
+    @Published var installedReleaseTag: String {
+        didSet {
+            UserDefaults.standard.set(installedReleaseTag, forKey: Self.installedTagKey)
+        }
+    }
     @Published var latestVersion: String = "-"
     @Published var statusMessage: String = "尚未检查更新"
     @Published var isChecking: Bool = false
@@ -34,11 +38,13 @@ final class UpdateService: ObservableObject {
     private static let freqKey = "update.frequency"
     private static let autoInstallKey = "update.autoInstall"
     private static let lastCheckKey = "update.lastCheck"
+    private static let installedTagKey = "update.installedTag"
 
     init() {
         let savedFreq = UserDefaults.standard.string(forKey: Self.freqKey) ?? UpdateFrequency.daily.rawValue
         self.frequency = UpdateFrequency(rawValue: savedFreq) ?? .daily
         self.autoInstall = UserDefaults.standard.object(forKey: Self.autoInstallKey) as? Bool ?? false
+        self.installedReleaseTag = UserDefaults.standard.string(forKey: Self.installedTagKey) ?? ""
         let ts = UserDefaults.standard.double(forKey: Self.lastCheckKey)
         self.lastCheckDate = ts > 0 ? Date(timeIntervalSince1970: ts) : nil
         rescheduleTimer()
@@ -46,9 +52,7 @@ final class UpdateService: ObservableObject {
 
     func performStartupCheckIfDue(engine: BloodEngineService) {
         guard let interval = frequency.intervalSeconds else { return }
-        if let last = lastCheckDate, Date().timeIntervalSince(last) < interval {
-            return
-        }
+        if let last = lastCheckDate, Date().timeIntervalSince(last) < interval { return }
         Task {
             await checkForUpdates(engine: engine, allowAutoInstall: autoInstall)
         }
@@ -90,7 +94,7 @@ final class UpdateService: ObservableObject {
             latestVersion = release.tagName
             lastCheckDate = Date()
 
-            let current = engine.installedVersion
+            let current = installedReleaseTag.isEmpty ? engine.installedVersion : installedReleaseTag
             if current.contains(release.tagName) {
                 statusMessage = "当前已是最新版本（\(release.tagName)）"
             } else {
@@ -109,7 +113,6 @@ final class UpdateService: ObservableObject {
         isDownloading = true
         defer { isDownloading = false }
 
-        // 优先匹配 Apple Silicon (darwin/macOS + arm64/aarch64) 资产
         let asset = release.assets.first { item in
             let n = item.name.lowercased()
             let isMac = n.contains("darwin") || n.contains("mac")
@@ -119,7 +122,7 @@ final class UpdateService: ObservableObject {
 
         guard let targetAsset = asset,
               let downloadURL = URL(string: targetAsset.browserDownloadURL) else {
-            statusMessage = "未在 \(release.tagName) 中找到 macOS Apple Silicon (arm64) 预编译文件，请点击打开 Release 页面手动查看。"
+            statusMessage = "未在 \(release.tagName) 中找到 macOS arm64 预编译文件。"
             return
         }
 
@@ -136,27 +139,67 @@ final class UpdateService: ObservableObject {
             engine.stopDaemon()
 
             let lower = targetAsset.name.lowercased()
+            let isGzipMagic = hasGzipMagicBytes(at: tempURL)
+
             if lower.hasSuffix(".tar.gz") || lower.hasSuffix(".tgz") {
                 try extractTarGzAndInstall(archiveURL: tempURL, destinationBinary: dest)
             } else if lower.hasSuffix(".zip") {
                 try extractZipAndInstall(archiveURL: tempURL, destinationBinary: dest)
+            } else if lower.hasSuffix(".gz") || isGzipMagic {
+                try extractSingleGzipAndInstall(archiveURL: tempURL, destinationBinary: dest)
             } else {
-                if fm.fileExists(atPath: dest.path) {
-                    try fm.removeItem(at: dest)
-                }
+                if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
                 try fm.moveItem(at: tempURL, to: dest)
             }
 
-            // 赋予执行权限并移除 macOS quarantine 属性
+            // 二次保险：如果解压后仍以 gzip 魔数开头则报错避免覆盖坏文件
+            if hasGzipMagicBytes(at: dest) {
+                throw NSError(domain: "UpdateService", code: 4, userInfo: [NSLocalizedDescriptionKey: "下载文件仍为压缩态，解压失败。"])
+            }
+
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dest.path)
             removeQuarantine(path: dest.path)
 
+            installedReleaseTag = release.tagName
             await engine.refreshVersion()
+            if engine.installedVersion == "已安装" || engine.installedVersion.isEmpty {
+                engine.installedVersion = release.tagName
+            }
             engine.restartDaemon()
             statusMessage = "已成功集成更新：\(release.tagName)"
         } catch {
             statusMessage = "安装更新失败：\(error.localizedDescription)"
         }
+    }
+
+    private func hasGzipMagicBytes(at url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        let bytes = try? handle.read(upToCount: 2)
+        guard let b = bytes, b.count == 2 else { return false }
+        return b[0] == 0x1f && b[1] == 0x8b
+    }
+
+    private func extractSingleGzipAndInstall(archiveURL: URL, destinationBinary: URL) throws {
+        let fm = FileManager.default
+        let staging = fm.temporaryDirectory.appendingPathComponent("blood-gz-\(UUID().uuidString)")
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: staging) }
+
+        let gzPath = staging.appendingPathComponent("blood-browser.gz")
+        try fm.copyItem(at: archiveURL, to: gzPath)
+
+        let gunzip = Process()
+        gunzip.executableURL = URL(fileURLWithPath: "/usr/bin/gunzip")
+        gunzip.arguments = ["-f", gzPath.path]
+        try gunzip.run()
+        gunzip.waitUntilExit()
+
+        let outFile = staging.appendingPathComponent("blood-browser")
+        guard gunzip.terminationStatus == 0, fm.fileExists(atPath: outFile.path) else {
+            throw NSError(domain: "UpdateService", code: 5, userInfo: [NSLocalizedDescriptionKey: "gunzip 解压失败"])
+        }
+        try replaceFile(from: outFile, to: destinationBinary)
     }
 
     private func extractTarGzAndInstall(archiveURL: URL, destinationBinary: URL) throws {
@@ -197,9 +240,7 @@ final class UpdateService: ObservableObject {
         let fm = FileManager.default
         if let enumerator = fm.enumerator(at: directory, includingPropertiesForKeys: nil) {
             for case let fileURL as URL in enumerator {
-                if fileURL.lastPathComponent == "blood-browser" {
-                    return fileURL
-                }
+                if fileURL.lastPathComponent == "blood-browser" { return fileURL }
             }
         }
         return nil
