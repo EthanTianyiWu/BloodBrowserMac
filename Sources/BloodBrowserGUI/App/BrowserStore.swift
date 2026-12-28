@@ -357,10 +357,32 @@ final class BrowserStore: ObservableObject {
             return
         }
 
-        let mode = tabs[idx].engineMode
+        var mode = tabs[idx].engineMode
+        let lowerURL = urlString.lowercased()
+        let needsWebKit = lowerURL.contains("google.com/search")
+            || lowerURL.contains("google.com/sorry")
+            || lowerURL.contains("recaptcha")
+            || lowerURL.contains("challenges.cloudflare.com")
+            || lowerURL.contains("accounts.google.com")
+        if mode == .blood && needsWebKit {
+            tabs[idx].engineMode = .webkit
+            mode = .webkit
+            showToast("检测到登录或人机验证页面，已自动切换至 WebKit 内核")
+        }
+
         if mode == .blood {
             do {
                 let rawHTML = try await engine.fetchHTML(url: urlString)
+                let lowerHTML = rawHTML.lowercased()
+                if lowerHTML.contains("g-recaptcha") || lowerHTML.contains("unusual traffic") || lowerHTML.contains("cf-challenge") {
+                    if let i = tabs.firstIndex(where: { $0.id == tabID }) {
+                        tabs[i].engineMode = .webkit
+                        tabs[i].isLoading = false
+                        storage.saveTabs(tabs)
+                        showToast("检测到人机验证，已自动切换至 WebKit 内核")
+                    }
+                    return
+                }
                 if let i = tabs.firstIndex(where: { $0.id == tabID }) {
                     tabs[i].renderedHTML = rawHTML
                     tabs[i].title = extractTitle(from: rawHTML) ?? (URL(string: urlString)?.host ?? urlString)

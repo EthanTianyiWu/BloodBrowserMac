@@ -335,20 +335,6 @@ struct RefinedSidebarView: View {
                     store.smartDarkMode.toggle()
                     store.showToast(store.smartDarkMode ? "页面智能深色已开启" : "页面智能深色已关闭")
                 }
-                SidebarIconButton(
-                    icon: store.adBlockEnabled ? "shield.fill" : "shield.slash",
-                    help: store.adBlockEnabled ? "内置广告屏蔽：已开启（点击关闭）" : "内置广告屏蔽：已关闭（点击开启）"
-                ) {
-                    store.adBlockEnabled.toggle()
-                    store.showToast(store.adBlockEnabled ? "内置广告图层屏蔽已开启" : "内置广告图层屏蔽已关闭")
-                }
-                SidebarIconButton(
-                    icon: store.smartDarkMode ? "moon.fill" : "sun.max",
-                    help: store.smartDarkMode ? "页面智能深色：已开启（点击关闭）" : "页面智能深色：已关闭（点击开启）"
-                ) {
-                    store.smartDarkMode.toggle()
-                    store.showToast(store.smartDarkMode ? "页面智能深色已开启" : "页面智能深色已关闭")
-                }
                 Spacer()
                 SidebarIconButton(icon: "gearshape", help: "设置与更新 (⌘,)") { store.showSettingsSheet = true }
             }
@@ -442,20 +428,6 @@ struct RefinedTopTabsBar: View {
                 SidebarIconButton(
                     icon: store.smartDarkMode ? "moon.fill" : "sun.max",
                     help: store.smartDarkMode ? "页面智能深色：已开启" : "页面智能深色：已关闭"
-                ) {
-                    store.smartDarkMode.toggle()
-                    store.showToast(store.smartDarkMode ? "页面智能深色已开启" : "页面智能深色已关闭")
-                }
-                SidebarIconButton(
-                    icon: store.adBlockEnabled ? "shield.fill" : "shield.slash",
-                    help: store.adBlockEnabled ? "内置广告屏蔽：已开启（点击关闭）" : "内置广告屏蔽：已关闭（点击开启）"
-                ) {
-                    store.adBlockEnabled.toggle()
-                    store.showToast(store.adBlockEnabled ? "内置广告图层屏蔽已开启" : "内置广告图层屏蔽已关闭")
-                }
-                SidebarIconButton(
-                    icon: store.smartDarkMode ? "moon.fill" : "sun.max",
-                    help: store.smartDarkMode ? "页面智能深色：已开启（点击关闭）" : "页面智能深色：已关闭（点击开启）"
                 ) {
                     store.smartDarkMode.toggle()
                     store.showToast(store.smartDarkMode ? "页面智能深色已开启" : "页面智能深色已关闭")
