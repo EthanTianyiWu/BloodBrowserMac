@@ -1,11 +1,19 @@
 import SwiftUI
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        AppearanceIconManager.shared.start()
+    }
+}
 
 @main
 struct BloodBrowserGUIApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = BrowserStore()
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup("Hydrogen") {
             ContentView()
                 .environmentObject(store)
                 .frame(minWidth: 1020, minHeight: 660)
@@ -31,17 +39,19 @@ struct BloodBrowserGUIApp: App {
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("查看 DOM/HTML") { store.setDisplayMode(.html) }
                 Divider()
-                Button("切换 Blood / WebKit 引擎") { store.toggleEngineModeForActiveTab() }
+                Button("切换 BloodBrowser / WebKit 内核") { store.toggleEngineModeForActiveTab() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
             }
-            CommandMenu("浏览器") {
+            CommandMenu("Hydrogen") {
                 Button("收藏夹") { store.showBookmarksPanel = true }
                     .keyboardShortcut("b", modifiers: [.command, .shift])
                 Button("历史记录") { store.showHistoryPanel = true }
                     .keyboardShortcut("y", modifiers: .command)
+                Button("加密密码本") { store.showPasswordsPanel = true }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
                 Button("插件管理") { store.showExtensionsPanel = true }
                 Divider()
-                Button("设置与后端更新…") { store.showSettingsSheet = true }
+                Button("设置与内核更新…") { store.showSettingsSheet = true }
                     .keyboardShortcut(",", modifiers: .command)
             }
         }

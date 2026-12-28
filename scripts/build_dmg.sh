@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_NAME="BloodBrowser"
+APP_NAME="Hydrogen"
 BUNDLE_NAME="${APP_NAME}.app"
-DMG_NAME="${APP_NAME}-v2.3-arm64.dmg"
+DMG_NAME="${APP_NAME}-v2.4-arm64.dmg"
 BUILD_DIR=".build/release"
 DIST_DIR="dist"
 
@@ -18,23 +18,40 @@ mkdir -p "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/bin"
 cp "${BUILD_DIR}/BloodBrowserGUI" "${DIST_DIR}/${BUNDLE_NAME}/Contents/MacOS/BloodBrowserGUI"
 cp "Info.plist" "${DIST_DIR}/${BUNDLE_NAME}/Contents/Info.plist"
 
-# 生成 macOS 原生 .icns 图标
-if [ -f "Resources/AppIcon-1024.png" ] && command -v iconutil >/dev/null 2>&1; then
-    echo "==> 正在生成极简应用图标 AppIcon.icns..."
-    ICONSET="${DIST_DIR}/AppIcon.iconset"
-    mkdir -p "${ICONSET}"
-    for size in 16 32 128 256 512; do
-        sips -z "${size}" "${size}" "Resources/AppIcon-1024.png" --out "${ICONSET}/icon_${size}x${size}.png" >/dev/null
-        double=$((size * 2))
-        sips -z "${double}" "${double}" "Resources/AppIcon-1024.png" --out "${ICONSET}/icon_${size}x${size}@2x.png" >/dev/null
-    done
-    iconutil -c icns "${ICONSET}" -o "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon.icns"
-    rm -rf "${ICONSET}"
+build_icns() {
+    local src_png="$1"
+    local out_icns="$2"
+    if [ -f "${src_png}" ] && command -v iconutil >/dev/null 2>&1; then
+        local iconset="${DIST_DIR}/tmp_iconset_$$.iconset"
+        mkdir -p "${iconset}"
+        for size in 16 32 128 256 512; do
+            sips -z "${size}" "${size}" "${src_png}" --out "${iconset}/icon_${size}x${size}.png" >/dev/null
+            local double=$((size * 2))
+            sips -z "${double}" "${double}" "${src_png}" --out "${iconset}/icon_${size}x${size}@2x.png" >/dev/null
+        done
+        iconutil -c icns "${iconset}" -o "${out_icns}"
+        rm -rf "${iconset}"
+    fi
+}
+
+echo "==> 正在生成浅色 / 深色双版本应用图标..."
+build_icns "Resources/AppIcon-Light-1024.png" "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon-Light.icns"
+build_icns "Resources/AppIcon-Dark-1024.png" "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon-Dark.icns"
+
+# 默认 Finder 图标使用浅色版，运行后由 AppearanceIconManager 随系统浅色/深色模式实时切换
+if [ -f "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon-Light.icns" ]; then
+    cp "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon-Light.icns" "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon.icns"
+elif [ -f "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon-Dark.icns" ]; then
+    cp "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon-Dark.icns" "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon.icns"
 fi
 
-# 可选：若本机已安装 blood-browser，则一并内置进 App Bundle
+# 同时拷贝原始 PNG 作为运行时回退
+[ -f "Resources/AppIcon-Light-1024.png" ] && cp "Resources/AppIcon-Light-1024.png" "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon-Light-1024.png"
+[ -f "Resources/AppIcon-Dark-1024.png" ] && cp "Resources/AppIcon-Dark-1024.png" "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/AppIcon-Dark-1024.png"
+
+# 可选：若本机已安装 blood-browser 内核，则一并内置进 App Bundle
 if command -v blood-browser >/dev/null 2>&1; then
-    echo "==> 检测到本机 blood-browser，正在内置进 App Bundle..."
+    echo "==> 检测到本机 blood-browser 内核，正在内置进 App Bundle..."
     cp "$(command -v blood-browser)" "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/bin/blood-browser"
     chmod +x "${DIST_DIR}/${BUNDLE_NAME}/Contents/Resources/bin/blood-browser"
 fi

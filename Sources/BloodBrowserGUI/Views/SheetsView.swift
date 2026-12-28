@@ -68,7 +68,7 @@ struct SettingsSheetView: View {
                     }
                 }
 
-                Section("Blood Browser 后端引擎") {
+                Section("BloodBrowser 内核引擎") {
                     LabeledContent("当前安装版本", value: store.updater.installedReleaseTag.isEmpty ? store.engine.installedVersion : store.updater.installedReleaseTag)
                     LabeledContent("运行状态", value: store.engine.isRunning ? "运行中 (\(store.engine.baseURL))" : "未启动 / CLI 按需调用")
                     HStack {

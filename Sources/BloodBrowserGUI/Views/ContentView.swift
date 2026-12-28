@@ -110,7 +110,7 @@ struct RefinedSidebarView: View {
                     Circle()
                         .fill(Color(red: 0.88, green: 0.31, blue: 0.24))
                         .frame(width: 6, height: 6)
-                    Text("Blood")
+                    Text("Hydrogen")
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         .foregroundColor(.secondary)
                 }
@@ -285,34 +285,65 @@ struct RefinedTopTabsBar: View {
     @EnvironmentObject var store: BrowserStore
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(store.tabs) { tab in
-                    let selected = store.selectedTabID == tab.id
-                    HStack(spacing: 6) {
-                        Text(tab.title)
-                            .font(.system(size: 12, weight: selected ? .medium : .regular))
-                            .lineLimit(1)
-                            .frame(maxWidth: 160)
-                        Button { store.closeTab(tab.id) } label: {
-                            Image(systemName: "xmark").font(.system(size: 8.5, weight: .semibold)).foregroundColor(.secondary)
+        HStack(spacing: 8) {
+            // Scrollable tabs strip with breathing room for macOS traffic lights
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(store.tabs) { tab in
+                        let selected = store.selectedTabID == tab.id
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(tab.isStartPage ? Color.secondary.opacity(0.35) : (tab.engineMode == .blood ? Color(red: 0.88, green: 0.31, blue: 0.24) : Color.blue.opacity(0.85)))
+                                .frame(width: 5.5, height: 5.5)
+                            Text(tab.title)
+                                .font(.system(size: 12, weight: selected ? .medium : .regular))
+                                .lineLimit(1)
+                                .frame(maxWidth: 160)
+                            Button { store.closeTab(tab.id) } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 8.5, weight: .semibold))
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(selected ? Color(nsColor: .controlBackgroundColor).opacity(0.92) : Color.primary.opacity(0.045), in: Capsule())
+                        .onTapGesture { store.selectTab(tab.id) }
+                        .contextMenu {
+                            Button(tab.isPinned ? "取消固定" : "固定标签页") { store.togglePin(tab.id) }
+                            Button("关闭标签页") { store.closeTab(tab.id) }
+                        }
                     }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .background(selected ? Color(nsColor: .controlBackgroundColor).opacity(0.9) : Color.primary.opacity(0.04), in: Capsule())
-                    .onTapGesture { store.selectTab(tab.id) }
+
+                    Button { store.newTab() } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(.secondary)
+                            .frame(width: 26, height: 26)
+                            .background(Color.primary.opacity(0.045), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("新建标签页 (⌘T)")
                 }
-                Button { store.newTab() } label: {
-                    Image(systemName: "plus").font(.system(size: 11.5)).frame(width: 26, height: 26)
-                }
-                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 4)
+
+            // Always-accessible utility icons matching the sidebar dock
+            HStack(spacing: 2) {
+                SidebarIconButton(icon: "book", help: "收藏夹 (⌘⇧B)") { store.showBookmarksPanel = true }
+                SidebarIconButton(icon: "clock", help: "历史记录 (⌘Y)") { store.showHistoryPanel = true }
+                SidebarIconButton(icon: "key", help: "加密密码本 (⌘⇧P)") { store.showPasswordsPanel = true }
+                SidebarIconButton(icon: "puzzlepiece.extension", help: "插件管理") { store.showExtensionsPanel = true }
+                SidebarIconButton(icon: "gearshape", help: "设置与内核更新 (⌘,)") { store.showSettingsSheet = true }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .background(Color.primary.opacity(0.04), in: Capsule())
         }
+        .padding(.leading, 76)
+        .padding(.trailing, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
     }
 }
 
@@ -399,7 +430,14 @@ struct FloatingCanvasHeader: View {
                 }
                 .buttonStyle(.plain)
                 .macLiquidGlass(in: Capsule(), interactive: true)
-                .help("在 Blood 引擎与 WebKit 原生间切换 (⌘⇧E)")
+                .help("在 BloodBrowser 内核与 WebKit 原生间切换 (⌘⇧E)")
+            }
+
+            if store.layoutStyle == .sidebar && !sidebarVisible {
+                HStack(spacing: 2) {
+                    SidebarIconButton(icon: "key", help: "加密密码本 (⌘⇧P)") { store.showPasswordsPanel = true }
+                    SidebarIconButton(icon: "gearshape", help: "设置与内核更新 (⌘,)") { store.showSettingsSheet = true }
+                }
             }
         }
     }
@@ -515,7 +553,7 @@ struct MacStartPageView: View {
                             .fill(store.engine.installedVersion.contains("未安装") ? Color.orange : Color(red: 0.22, green: 0.72, blue: 0.44))
                             .frame(width: 6, height: 6)
                         let ver = store.updater.installedReleaseTag.isEmpty ? store.engine.installedVersion : store.updater.installedReleaseTag
-                        Text("Blood Engine · \(ver)")
+                        Text("Hydrogen · BloodBrowser 内核 \(ver)")
                             .font(.system(size: 11, weight: .medium, design: .rounded))
                             .foregroundColor(.secondary)
                     }
@@ -578,7 +616,7 @@ struct MainViewportView: View {
                     Image(systemName: "bolt.slash")
                         .font(.system(size: 34, weight: .light))
                         .foregroundColor(.secondary)
-                    Text("Blood 后端暂未就绪")
+                    Text("BloodBrowser 内核暂未就绪")
                         .font(.system(size: 16, weight: .semibold))
                     Text(error)
                         .font(.system(size: 12.5))

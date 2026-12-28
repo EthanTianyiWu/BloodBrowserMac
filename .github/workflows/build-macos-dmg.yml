@@ -21,7 +21,7 @@ jobs:
       - name: Upload DMG Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BloodBrowser-arm64-dmg
+          name: Hydrogen-arm64-dmg
           path: dist/*.dmg
 
       - name: Publish GitHub Release
