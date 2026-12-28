@@ -80,6 +80,56 @@ struct ContentView: View {
                 CollapsedChromeBubbleOverlay()
                     .transition(.scale(scale: 0.65).combined(with: .opacity))
             }
+
+            // Subtle transient toast (e.g. Web App installed)
+            if let toast = store.statusToast {
+                VStack {
+                    Spacer()
+                    Text(toast)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .macLiquidGlass(in: Capsule(), interactive: false)
+                        .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 4)
+                        .padding(.bottom, 22)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            // Floating Save-Password Prompt Banner (top-right, non-blocking)
+            if let prompt = store.pendingPasswordPrompt {
+                VStack {
+                    HStack {
+                        Spacer()
+                        HStack(spacing: 12) {
+                            Image(systemName: "key.fill")
+                                .foregroundColor(Color(red: 0.88, green: 0.31, blue: 0.24))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("保存到加密密码本？")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text("\(prompt.domain) · \(prompt.username)")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Button("忽略") { store.dismissPendingPassword() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            Button("保存") { store.confirmSavePendingPassword() }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .macLiquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous), interactive: true)
+                        .shadow(color: Color.black.opacity(0.14), radius: 14, x: 0, y: 6)
+                        .padding(.top, 52)
+                        .padding(.trailing, 18)
+                    }
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.84), value: shouldShowCollapsedBubble)
         .sheet(isPresented: $store.showSettingsSheet) {
@@ -105,6 +155,9 @@ struct ContentView: View {
         .sheet(isPresented: $store.showQuickSwitcher) {
             QuickSwitcherView()
                 .environmentObject(store)
+        }
+        .sheet(item: $store.activePopupExtension) { ext in
+            ExtensionPopupSheetView(ext: ext)
         }
     }
 }
@@ -413,6 +466,14 @@ struct FloatingCanvasHeader: View {
 
                 if let tab = store.activeTab, !tab.isStartPage {
                     let saved = store.bookmarks.contains(where: { $0.url == tab.urlString })
+                    Button(action: store.installActivePageAsApp) {
+                        Image(systemName: "square.and.arrow.down")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                    .help("将此网页安装为独立桌面应用 (⌘⇧I)")
+
                     Button(action: store.addBookmarkForActiveTab) {
                         Image(systemName: saved ? "star.fill" : "star")
                             .font(.system(size: 11.5))
@@ -673,6 +734,13 @@ struct MainViewportView: View {
                                     store.bubbleHasContentUnderneath = hit
                                 }
                             }
+                        },
+                        onPasswordDetected: { domain, user, pwd in
+                            store.handleDetectedPassword(domain: domain, username: user, password: pwd)
+                        },
+                        autofillProvider: { host in
+                            guard let match = store.vault.bestCredential(for: host) else { return nil }
+                            return (match.item.username, match.password)
                         }
                     )
                 case .reader:

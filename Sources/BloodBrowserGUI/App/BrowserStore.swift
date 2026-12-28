@@ -2,6 +2,13 @@ import Foundation
 import SwiftUI
 import WebKit
 
+struct PendingPasswordPrompt: Identifiable, Equatable {
+    let id = UUID()
+    let domain: String
+    let username: String
+    let password: String
+}
+
 @MainActor
 final class BrowserStore: ObservableObject {
     @Published var tabs: [BrowserTab] = []
@@ -43,6 +50,9 @@ final class BrowserStore: ObservableObject {
     @Published var showPasswordsPanel = false
     @Published var showSettingsSheet = false
     @Published var showQuickSwitcher = false
+    @Published var pendingPasswordPrompt: PendingPasswordPrompt? = nil
+    @Published var activePopupExtension: BrowserExtension? = nil
+    @Published var statusToast: String? = nil
 
     let engine = BloodEngineService()
     let updater = UpdateService()
@@ -122,6 +132,48 @@ final class BrowserStore: ObservableObject {
         guard autoCollapseChrome, activeTab?.isStartPage == false, activeTab?.lastError == nil else { return }
         if !isChromeCollapsed {
             isChromeCollapsed = true
+        }
+    }
+
+    func handleDetectedPassword(domain: String, username: String, password: String) {
+        let cleanDomain = domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanDomain.isEmpty, !password.isEmpty else { return }
+        if let existing = vault.credentials.first(where: { $0.domain == cleanDomain && $0.username == cleanUser }),
+           vault.readPassword(for: existing) == password {
+            return // 已有相同密码，不重复弹窗
+        }
+        pendingPasswordPrompt = PendingPasswordPrompt(domain: cleanDomain, username: cleanUser, password: password)
+    }
+
+    func confirmSavePendingPassword() {
+        guard let p = pendingPasswordPrompt else { return }
+        try? vault.saveCredential(domain: p.domain, username: p.username, password: p.password)
+        pendingPasswordPrompt = nil
+    }
+
+    func dismissPendingPassword() {
+        pendingPasswordPrompt = nil
+    }
+
+    func showToast(_ text: String) {
+        statusToast = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
+            if self?.statusToast == text { self?.statusToast = nil }
+        }
+    }
+
+    func installActivePageAsApp() {
+        guard let tab = activeTab, !tab.isStartPage else { return }
+        installWebApp(title: tab.title, urlString: tab.urlString)
+    }
+
+    func installWebApp(title: String, urlString: String) {
+        do {
+            let appURL = try WebAppInstaller.install(title: title, urlString: urlString)
+            showToast("已安装应用：\(appURL.deletingPathExtension().lastPathComponent)（~/Applications）")
+        } catch {
+            showToast("安装失败：\(error.localizedDescription)")
         }
     }
 

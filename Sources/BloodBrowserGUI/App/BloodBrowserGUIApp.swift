@@ -17,6 +17,11 @@ struct BloodBrowserGUIApp: App {
             ContentView()
                 .environmentObject(store)
                 .frame(minWidth: 1020, minHeight: 660)
+                .onOpenURL { url in
+                    if url.scheme == "http" || url.scheme == "https" {
+                        store.newTab(url: url.absoluteString)
+                    }
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
@@ -50,6 +55,8 @@ struct BloodBrowserGUIApp: App {
                 Button("加密密码本") { store.showPasswordsPanel = true }
                     .keyboardShortcut("p", modifiers: [.command, .shift])
                 Button("插件管理") { store.showExtensionsPanel = true }
+                Button("将当前网页安装为应用…") { store.installActivePageAsApp() }
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
                 Divider()
                 Button("设置与内核更新…") { store.showSettingsSheet = true }
                     .keyboardShortcut(",", modifiers: .command)

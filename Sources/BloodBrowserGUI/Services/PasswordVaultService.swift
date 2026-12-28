@@ -98,4 +98,14 @@ final class PasswordVaultService: ObservableObject {
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: indexURL.path)
         }
     }
+
+    func bestCredential(for host: String) -> (item: SavedCredential, password: String)? {
+        let clean = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !clean.isEmpty else { return nil }
+        let matched = credentials
+            .filter { clean == $0.domain || clean.hasSuffix("." + $0.domain) }
+            .sorted { $0.updatedAt > $1.updatedAt }
+        guard let first = matched.first, let pwd = readPassword(for: first) else { return nil }
+        return (first, pwd)
+    }
 }

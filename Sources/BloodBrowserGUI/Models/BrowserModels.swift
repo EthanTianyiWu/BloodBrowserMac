@@ -193,6 +193,7 @@ struct BrowserExtension: Identifiable, Codable, Hashable {
     var jsFiles: [String]
     var cssFiles: [String]
     var matches: [String]
+    var popupFile: String? = nil
 }
 
 struct GitHubReleaseInfo: Codable {

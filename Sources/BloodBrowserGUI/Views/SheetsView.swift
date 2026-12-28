@@ -1,3 +1,4 @@
+import WebKit
 import SwiftUI
 import AppKit
 
@@ -248,7 +249,7 @@ struct ExtensionsSheetView: View {
             HStack {
                 Text("插件管理").font(.headline)
                 Spacer()
-                Button("加载已解压插件…") { pickExtensionFolder() }
+                Button("安装插件 / 脚本…") { pickExtensionFolder() }
                 Button("关闭") { dismiss() }
             }
             .padding()
@@ -262,7 +263,7 @@ struct ExtensionsSheetView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "puzzlepiece.extension").font(.system(size: 32)).foregroundColor(.secondary)
                     Text("尚未安装插件").font(.headline)
-                    Text("点击「加载已解压插件…」，选择包含 manifest.json 的目录即可注入 CSS/JS。")
+                    Text("支持：① Chrome .crx / .zip 扩展包直装；② 含 manifest.json 的已解压文件夹；③ 单个 .js / .user.js / .css 脚本。\n已内置轻量 chrome.* / browser.* API 与弹窗 UI 兼容层；仅必须依赖 Chromium 内核特权接口（如 webRequest 拦截 / 常驻 Service Worker）的扩展除外。")
                         .font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center).frame(maxWidth: 340)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -275,6 +276,16 @@ struct ExtensionsSheetView: View {
                                 Text(ext.description).font(.caption).foregroundColor(.secondary)
                             }
                             Spacer()
+                            if ext.popupFile != nil {
+                                Button("弹窗") {
+                                    store.showExtensionsPanel = false
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                        store.activePopupExtension = ext
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
                             Toggle("", isOn: Binding(get: { ext.isEnabled }, set: { _ in store.extensions.toggleExtension(ext.id) }))
                                 .labelsHidden()
                             Button(role: .destructive) { store.extensions.removeExtension(ext.id) } label: {
@@ -293,12 +304,12 @@ struct ExtensionsSheetView: View {
     private func pickExtensionFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
-        panel.canChooseFiles = false
+        panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
         panel.prompt = "安装插件"
         if panel.runModal() == .OK, let url = panel.url {
             do {
-                try store.extensions.installUnpackedExtension(from: url)
+                try store.extensions.installExtension(from: url)
                 errorMessage = nil
             } catch {
                 errorMessage = error.localizedDescription
@@ -330,6 +341,10 @@ struct BookmarksSheetView: View {
                             Text(item.url).font(.caption).foregroundColor(.secondary)
                         }
                         Spacer()
+                        Button("装为应用") {
+                            store.installWebApp(title: item.title, urlString: item.url)
+                        }
+                        .controlSize(.small)
                         Button("打开") {
                             store.navigateActiveTab(input: item.url)
                             dismiss()
@@ -417,4 +432,52 @@ struct QuickSwitcherView: View {
         }
         .frame(width: 460, height: 300)
     }
+}
+
+
+// MARK: - 扩展弹出菜单 UI（渲染 action.default_popup / browser_action.default_popup）
+struct ExtensionPopupSheetView: View {
+    let ext: BrowserExtension
+    @Environment(\.dismiss) var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label(ext.name, systemImage: "puzzlepiece.extension")
+                    .font(.headline)
+                Spacer()
+                Button("关闭") { dismiss() }
+            }
+            .padding()
+            Divider()
+            if let popupRel = ext.popupFile {
+                let popupURL = URL(fileURLWithPath: ext.folderPath).appendingPathComponent(popupRel)
+                let readAccess = URL(fileURLWithPath: ext.folderPath)
+                ExtensionPopupWebView(popupURL: popupURL, readAccessURL: readAccess, ext: ext)
+                    .frame(minWidth: 360, minHeight: 420)
+            } else {
+                Text("未找到弹窗页面").foregroundColor(.secondary).padding()
+            }
+        }
+        .frame(width: 400, height: 480)
+    }
+}
+
+struct ExtensionPopupWebView: NSViewRepresentable {
+    let popupURL: URL
+    let readAccessURL: URL
+    let ext: BrowserExtension
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        let ucc = WKUserContentController()
+        let shim = ExtensionManager.makeChromePolyfill(extID: ext.id, extName: ext.name, extVersion: ext.version)
+        ucc.addUserScript(WKUserScript(source: shim, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController = ucc
+        let wv = WKWebView(frame: .zero, configuration: config)
+        wv.loadFileURL(popupURL, allowingReadAccessTo: readAccessURL)
+        return wv
+    }
+
+    func updateNSView(_ nsView: WKWebView, context: Context) {}
 }
