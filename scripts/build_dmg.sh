@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_NAME="BloodBrowser"
 BUNDLE_NAME="${APP_NAME}.app"
-DMG_NAME="${APP_NAME}-v2.1-arm64.dmg"
+DMG_NAME="${APP_NAME}-v2.3-arm64.dmg"
 BUILD_DIR=".build/release"
 DIST_DIR="dist"
 
