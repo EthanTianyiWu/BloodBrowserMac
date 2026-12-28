@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build .app and .dmg (arm64)
-        run: ./scripts/build_dmg.sh
+        run: bash scripts/build_dmg.sh
 
       - name: Upload DMG Artifact
         uses: actions/upload-artifact@v4
