@@ -37,3 +37,8 @@ chmod +x scripts/build_dmg.sh
 ## 安全与已知限制提示
 
 - `context-dot-dev/blood-browser` 目前仍处于早期阶段，官方明确提醒尚未经过安全审计、暂不支持音视频播放、且不会隐藏爬虫标识。因此本项目内置了 **WebKit 原生切换**，日常敏感登录与视频网站建议切至 WebKit 模式。
+
+## 内核与开源致谢 / Engine & Credits
+
+- **BloodBrowser 内核**：本项目基于 [context-dot-dev/blood-browser](https://github.com/context-dot-dev/blood-browser) 驱动。`blood-browser` 是一款轻量单文件（约 26 MB）无头浏览器内核，使用 Blood 语言编写，采用 **MIT License** 开源。如需了解内核源码、架构或独立使用，请访问其 [GitHub 仓库](https://github.com/context-dot-dev/blood-browser)。
+- **Upstream Engine**: Hydrogen is powered by [context-dot-dev/blood-browser](https://github.com/context-dot-dev/blood-browser), a lightweight single-file (~26 MB) headless browser engine written in Blood and released under the **MIT License**. Please refer to the upstream repository for engine source code and documentation.

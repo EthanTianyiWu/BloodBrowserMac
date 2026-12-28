@@ -3,7 +3,14 @@ set -euo pipefail
 
 APP_NAME="Hydrogen"
 BUNDLE_NAME="${APP_NAME}.app"
-DMG_NAME="${APP_NAME}-v2.4-arm64.dmg"
+# 动态读取版本号：优先使用 GitHub Actions tag (如 v2.9.0)，否则读取 Info.plist
+if [ -n "${GITHUB_REF_NAME:-}" ]; then
+  APP_VERSION="${GITHUB_REF_NAME}"
+else
+  PLIST_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist 2>/dev/null || echo "2.9.0")
+  APP_VERSION="v${PLIST_VER}"
+fi
+DMG_NAME="${APP_NAME}-${APP_VERSION}-arm64.dmg"
 BUILD_DIR=".build/release"
 DIST_DIR="dist"
 

@@ -28,7 +28,7 @@ struct BloodBrowserGUIApp: App {
             CommandGroup(replacing: .appInfo) {
                 Button("关于 Hydrogen") {
                     let credits = NSAttributedString(
-                        string: "A lightweight, fast, clean, and thoughtfully designed browser with extra safety and comfort, built to please your heart.",
+                        string: "A lightweight, fast, clean, and thoughtfully designed browser with extra safety and comfort, built to please your heart.\n\nPowered by BloodBrowser (MIT License)\nhttps://github.com/context-dot-dev/blood-browser",
                         attributes: [
                             .font: NSFont.systemFont(ofSize: 11.5),
                             .foregroundColor: NSColor.secondaryLabelColor

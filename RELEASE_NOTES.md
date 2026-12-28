@@ -19,6 +19,8 @@
 
 完整历史版本更新记录请见 [CHANGELOG.md](CHANGELOG.md)。
 
+> **内核致谢**：底层内核基于 [context-dot-dev/blood-browser](https://github.com/context-dot-dev/blood-browser)（**MIT License**），是一款轻量级单文件（~26 MB）浏览器内核，欢迎前往原项目了解与引用。
+
 ---
 
 ### English
@@ -35,3 +37,5 @@
 - **Fixed Legacy Google Search UI & reCAPTCHA Failures**: Restored an authentic macOS Safari User-Agent (`Version/18.4 Safari/605.1.15`), wired `WKUIDelegate` to handle login/verification popups properly, and scoped injected scripts to the main frame so verification widgets remain undisturbed.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full version history.
+
+> **Engine Credit**: Powered by [context-dot-dev/blood-browser](https://github.com/context-dot-dev/blood-browser) (**MIT License**), a lightweight single-file (~26 MB) browser engine. Visit the upstream repository to learn more and cite it.
