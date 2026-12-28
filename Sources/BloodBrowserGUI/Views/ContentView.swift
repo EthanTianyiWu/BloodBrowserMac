@@ -73,7 +73,7 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .animation(.spring(response: 0.34, dampingFraction: 0.84), value: shouldShowCollapsedBubble)
+            .animation(.spring(response: 0.24, dampingFraction: 0.88), value: shouldShowCollapsedBubble)
 
             // Floating Liquid Glass bubble when chrome is collapsed
             if shouldShowCollapsedBubble {
@@ -131,7 +131,7 @@ struct ContentView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.84), value: shouldShowCollapsedBubble)
+        .animation(.spring(response: 0.24, dampingFraction: 0.88), value: shouldShowCollapsedBubble)
         .sheet(isPresented: $store.showSettingsSheet) {
             SettingsSheetView()
                 .environmentObject(store)
@@ -321,6 +321,34 @@ struct RefinedSidebarView: View {
                 SidebarIconButton(icon: "clock", help: "历史记录 (⌘Y)") { store.showHistoryPanel = true }
                 SidebarIconButton(icon: "key", help: "加密密码本") { store.showPasswordsPanel = true }
                 SidebarIconButton(icon: "puzzlepiece.extension", help: "插件管理") { store.showExtensionsPanel = true }
+                SidebarIconButton(
+                    icon: store.adBlockEnabled ? "shield.fill" : "shield.slash",
+                    help: store.adBlockEnabled ? "内置广告屏蔽：已开启" : "内置广告屏蔽：已关闭"
+                ) {
+                    store.adBlockEnabled.toggle()
+                    store.showToast(store.adBlockEnabled ? "内置广告图层屏蔽已开启" : "内置广告图层屏蔽已关闭")
+                }
+                SidebarIconButton(
+                    icon: store.smartDarkMode ? "moon.fill" : "sun.max",
+                    help: store.smartDarkMode ? "页面智能深色：已开启" : "页面智能深色：已关闭"
+                ) {
+                    store.smartDarkMode.toggle()
+                    store.showToast(store.smartDarkMode ? "页面智能深色已开启" : "页面智能深色已关闭")
+                }
+                SidebarIconButton(
+                    icon: store.adBlockEnabled ? "shield.fill" : "shield.slash",
+                    help: store.adBlockEnabled ? "内置广告屏蔽：已开启（点击关闭）" : "内置广告屏蔽：已关闭（点击开启）"
+                ) {
+                    store.adBlockEnabled.toggle()
+                    store.showToast(store.adBlockEnabled ? "内置广告图层屏蔽已开启" : "内置广告图层屏蔽已关闭")
+                }
+                SidebarIconButton(
+                    icon: store.smartDarkMode ? "moon.fill" : "sun.max",
+                    help: store.smartDarkMode ? "页面智能深色：已开启（点击关闭）" : "页面智能深色：已关闭（点击开启）"
+                ) {
+                    store.smartDarkMode.toggle()
+                    store.showToast(store.smartDarkMode ? "页面智能深色已开启" : "页面智能深色已关闭")
+                }
                 Spacer()
                 SidebarIconButton(icon: "gearshape", help: "设置与更新 (⌘,)") { store.showSettingsSheet = true }
             }
@@ -404,6 +432,34 @@ struct RefinedTopTabsBar: View {
                 SidebarIconButton(icon: "clock", help: "历史记录 (⌘Y)") { store.showHistoryPanel = true }
                 SidebarIconButton(icon: "key", help: "加密密码本 (⌘⇧P)") { store.showPasswordsPanel = true }
                 SidebarIconButton(icon: "puzzlepiece.extension", help: "插件管理") { store.showExtensionsPanel = true }
+                SidebarIconButton(
+                    icon: store.adBlockEnabled ? "shield.fill" : "shield.slash",
+                    help: store.adBlockEnabled ? "内置广告屏蔽：已开启" : "内置广告屏蔽：已关闭"
+                ) {
+                    store.adBlockEnabled.toggle()
+                    store.showToast(store.adBlockEnabled ? "内置广告图层屏蔽已开启" : "内置广告图层屏蔽已关闭")
+                }
+                SidebarIconButton(
+                    icon: store.smartDarkMode ? "moon.fill" : "sun.max",
+                    help: store.smartDarkMode ? "页面智能深色：已开启" : "页面智能深色：已关闭"
+                ) {
+                    store.smartDarkMode.toggle()
+                    store.showToast(store.smartDarkMode ? "页面智能深色已开启" : "页面智能深色已关闭")
+                }
+                SidebarIconButton(
+                    icon: store.adBlockEnabled ? "shield.fill" : "shield.slash",
+                    help: store.adBlockEnabled ? "内置广告屏蔽：已开启（点击关闭）" : "内置广告屏蔽：已关闭（点击开启）"
+                ) {
+                    store.adBlockEnabled.toggle()
+                    store.showToast(store.adBlockEnabled ? "内置广告图层屏蔽已开启" : "内置广告图层屏蔽已关闭")
+                }
+                SidebarIconButton(
+                    icon: store.smartDarkMode ? "moon.fill" : "sun.max",
+                    help: store.smartDarkMode ? "页面智能深色：已开启（点击关闭）" : "页面智能深色：已关闭（点击开启）"
+                ) {
+                    store.smartDarkMode.toggle()
+                    store.showToast(store.smartDarkMode ? "页面智能深色已开启" : "页面智能深色已关闭")
+                }
                 SidebarIconButton(icon: "gearshape", help: "设置与内核更新 (⌘,)") { store.showSettingsSheet = true }
             }
             .padding(.horizontal, 4)
@@ -717,6 +773,10 @@ struct MainViewportView: View {
                         tab: tab,
                         layoutStyle: store.layoutStyle,
                         autoCollapseEnabled: store.autoCollapseChrome,
+                        smartDarkMode: store.smartDarkMode,
+                        adBlockEnabled: store.adBlockEnabled,
+                        httpsOnlyMode: store.httpsOnlyMode,
+                        highRefreshRateEnabled: store.highRefreshRateEnabled,
                         extensionPayload: store.extensions.buildInjectionPayload(for: tab.urlString),
                         onTitleChange: { newTitle in
                             if let i = store.tabs.firstIndex(where: { $0.id == tab.id }) {
@@ -741,6 +801,9 @@ struct MainViewportView: View {
                         autofillProvider: { host in
                             guard let match = store.vault.bestCredential(for: host) else { return nil }
                             return (match.item.username, match.password)
+                        },
+                        onOpenNewTab: { url in
+                            store.newTab(url: url, engineMode: .webkit)
                         }
                     )
                 case .reader:
@@ -848,7 +911,7 @@ struct CollapsedChromeBubbleOverlay: View {
                     hoverWorkItem?.cancel()
                     if hovering {
                         let work = DispatchWorkItem {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
                                 dragOffset = .zero
                                 store.expandChrome()
                             }
@@ -859,7 +922,7 @@ struct CollapsedChromeBubbleOverlay: View {
                 }
                 .onTapGesture {
                     hoverWorkItem?.cancel()
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
                         dragOffset = .zero
                         store.expandChrome()
                     }
@@ -873,7 +936,7 @@ struct CollapsedChromeBubbleOverlay: View {
                 )
                 .contextMenu {
                     Button("展开状态栏") {
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
                             dragOffset = .zero
                             store.expandChrome()
                         }

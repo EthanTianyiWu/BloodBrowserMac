@@ -26,6 +26,18 @@ final class BrowserStore: ObservableObject {
             expandChrome()
         }
     }
+    @Published var smartDarkMode: Bool {
+        didSet { UserDefaults.standard.set(smartDarkMode, forKey: Self.smartDarkKey) }
+    }
+    @Published var adBlockEnabled: Bool {
+        didSet { UserDefaults.standard.set(adBlockEnabled, forKey: Self.adBlockKey) }
+    }
+    @Published var highRefreshRateEnabled: Bool {
+        didSet { UserDefaults.standard.set(highRefreshRateEnabled, forKey: Self.highRefreshKey) }
+    }
+    @Published var httpsOnlyMode: Bool {
+        didSet { UserDefaults.standard.set(httpsOnlyMode, forKey: Self.httpsOnlyKey) }
+    }
     @Published var autoCollapseChrome: Bool {
         didSet {
             UserDefaults.standard.set(autoCollapseChrome, forKey: Self.autoCollapseKey)
@@ -65,6 +77,10 @@ final class BrowserStore: ObservableObject {
     private static let customSearchKey = "pref.customSearchTemplate"
     private static let activeTabKey = "session.activeTabID"
     private static let autoCollapseKey = "pref.autoCollapseChrome"
+    private static let smartDarkKey = "pref.smartDarkMode"
+    private static let adBlockKey = "pref.adBlockEnabled"
+    private static let highRefreshKey = "pref.highRefreshRateEnabled"
+    private static let httpsOnlyKey = "pref.httpsOnlyMode"
 
     var effectiveSearchTemplate: String {
         if let presetURL = searchEnginePreset.template {
@@ -78,6 +94,10 @@ final class BrowserStore: ObservableObject {
         let savedLayout = UserDefaults.standard.string(forKey: Self.layoutKey) ?? TabLayoutStyle.sidebar.rawValue
         layoutStyle = TabLayoutStyle(rawValue: savedLayout) ?? .sidebar
         autoCollapseChrome = UserDefaults.standard.object(forKey: Self.autoCollapseKey) as? Bool ?? true
+        smartDarkMode = UserDefaults.standard.object(forKey: Self.smartDarkKey) as? Bool ?? true
+        adBlockEnabled = UserDefaults.standard.object(forKey: Self.adBlockKey) as? Bool ?? true
+        highRefreshRateEnabled = UserDefaults.standard.object(forKey: Self.highRefreshKey) as? Bool ?? true
+        httpsOnlyMode = UserDefaults.standard.object(forKey: Self.httpsOnlyKey) as? Bool ?? true
 
         let savedPreset = UserDefaults.standard.string(forKey: Self.searchPresetKey) ?? SearchEnginePreset.google.rawValue
         searchEnginePreset = SearchEnginePreset(rawValue: savedPreset) ?? .google
