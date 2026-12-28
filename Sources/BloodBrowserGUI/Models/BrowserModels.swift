@@ -21,6 +21,36 @@ enum EngineMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum SearchEnginePreset: String, Codable, CaseIterable, Identifiable {
+    case google = "google"
+    case duckduckgo = "duckduckgo"
+    case bing = "bing"
+    case baidu = "baidu"
+    case custom = "custom"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .google: return "Google"
+        case .duckduckgo: return "DuckDuckGo"
+        case .bing: return "Bing"
+        case .baidu: return "百度"
+        case .custom: return "自定义"
+        }
+    }
+
+    var template: String? {
+        switch self {
+        case .google: return "https://www.google.com/search?q=%s"
+        case .duckduckgo: return "https://duckduckgo.com/?q=%s"
+        case .bing: return "https://www.bing.com/search?q=%s"
+        case .baidu: return "https://www.baidu.com/s?wd=%s"
+        case .custom: return nil
+        }
+    }
+}
+
 enum TabLayoutStyle: String, Codable, CaseIterable, Identifiable {
     case sidebar = "sidebar"
     case top = "top"
@@ -28,7 +58,7 @@ enum TabLayoutStyle: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .sidebar: return "左侧边栏（Search 风格）"
+        case .sidebar: return "左侧边栏（Search / Arc 风格）"
         case .top: return "顶部标签栏（Chrome 风格）"
         }
     }
@@ -57,7 +87,7 @@ enum UpdateFrequency: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum RenderDisplayMode: String, CaseIterable, Identifiable {
+enum RenderDisplayMode: String, Codable, CaseIterable, Identifiable {
     case visual = "visual"
     case reader = "reader"
     case html = "html"
@@ -83,7 +113,6 @@ struct BrowserTab: Identifiable, Hashable {
     var historyStack: [String]
     var historyIndex: Int
 
-    // Cached Blood Engine output
     var renderedHTML: String
     var markdownContent: String
     var screenshotData: Data?
@@ -91,10 +120,10 @@ struct BrowserTab: Identifiable, Hashable {
 
     init(
         id: UUID = UUID(),
-        urlString: String = "https://example.com",
-        title: String = "新标签页",
+        urlString: String = "blood://start",
+        title: String = "起始页",
         isPinned: Bool = false,
-        engineMode: EngineMode = .blood,
+        engineMode: EngineMode = .webkit,
         displayMode: RenderDisplayMode = .visual
     ) {
         self.id = id
@@ -113,8 +142,17 @@ struct BrowserTab: Identifiable, Hashable {
     }
 
     var isStartPage: Bool { urlString.isEmpty || urlString == "blood://start" }
+    var isSecure: Bool { urlString.lowercased().hasPrefix("https://") }
     var canGoBack: Bool { historyIndex > 0 }
     var canGoForward: Bool { historyIndex >= 0 && historyIndex < historyStack.count - 1 }
+}
+
+struct PersistedTab: Codable {
+    let id: UUID
+    let urlString: String
+    let title: String
+    let isPinned: Bool
+    let engineMode: EngineMode
 }
 
 struct BookmarkItem: Identifiable, Codable, Hashable {
@@ -136,6 +174,13 @@ struct HistoryEntry: Identifiable, Codable, Hashable {
     var title: String
     var url: String
     var visitedAt: Date = Date()
+}
+
+struct SavedCredential: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var domain: String
+    var username: String
+    var updatedAt: Date = Date()
 }
 
 struct BrowserExtension: Identifiable, Codable, Hashable {

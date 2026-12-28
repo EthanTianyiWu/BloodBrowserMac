@@ -81,6 +81,10 @@ struct ContentView: View {
             HistorySheetView()
                 .environmentObject(store)
         }
+        .sheet(isPresented: $store.showPasswordsPanel) {
+            PasswordsSheetView()
+                .environmentObject(store)
+        }
         .sheet(isPresented: $store.showQuickSwitcher) {
             QuickSwitcherView()
                 .environmentObject(store)
@@ -245,6 +249,7 @@ struct RefinedSidebarView: View {
             HStack(spacing: 4) {
                 SidebarIconButton(icon: "book", help: "收藏夹 (⌘⇧B)") { store.showBookmarksPanel = true }
                 SidebarIconButton(icon: "clock", help: "历史记录 (⌘Y)") { store.showHistoryPanel = true }
+                SidebarIconButton(icon: "key", help: "加密密码本") { store.showPasswordsPanel = true }
                 SidebarIconButton(icon: "puzzlepiece.extension", help: "插件管理") { store.showExtensionsPanel = true }
                 Spacer()
                 SidebarIconButton(icon: "gearshape", help: "设置与更新 (⌘,)") { store.showSettingsSheet = true }
@@ -346,9 +351,9 @@ struct FloatingCanvasHeader: View {
 
             // Centered calm Liquid Glass Omnibox pill
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundColor(.secondary)
+                Image(systemName: (store.activeTab?.isStartPage == true) ? "magnifyingglass" : (store.activeTab?.isSecure == true ? "lock.fill" : "exclamationmark.triangle"))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor((store.activeTab?.isStartPage == false && store.activeTab?.isSecure == false) ? .orange : .secondary)
 
                 TextField("输入网址或搜索…", text: $store.addressBarText)
                     .textFieldStyle(.plain)

@@ -1,7 +1,8 @@
 import Foundation
+import CryptoKit
 
 @MainActor
-final class UpdateService: ObservableObject {
+final class UpdateService: NSObject, ObservableObject {
     @Published var frequency: UpdateFrequency {
         didSet {
             UserDefaults.standard.set(frequency.rawValue, forKey: Self.freqKey)
@@ -29,24 +30,35 @@ final class UpdateService: ObservableObject {
     @Published var statusMessage: String = "尚未检查更新"
     @Published var isChecking: Bool = false
     @Published var isDownloading: Bool = false
+    @Published var downloadProgress: Double = 0.0
+    @Published var downloadDetail: String = ""
     @Published var availableRelease: GitHubReleaseInfo?
+
+    var onKernelUpdated: (() -> Void)?
 
     private var timer: Timer?
     private let storage = StorageService.shared
     private let repoAPI = "https://api.github.com/repos/context-dot-dev/blood-browser/releases/latest"
+    private let allowedHosts: Set<String> = [
+        "api.github.com",
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+    ]
 
     private static let freqKey = "update.frequency"
     private static let autoInstallKey = "update.autoInstall"
     private static let lastCheckKey = "update.lastCheck"
     private static let installedTagKey = "update.installedTag"
 
-    init() {
+    override init() {
         let savedFreq = UserDefaults.standard.string(forKey: Self.freqKey) ?? UpdateFrequency.daily.rawValue
         self.frequency = UpdateFrequency(rawValue: savedFreq) ?? .daily
         self.autoInstall = UserDefaults.standard.object(forKey: Self.autoInstallKey) as? Bool ?? false
         self.installedReleaseTag = UserDefaults.standard.string(forKey: Self.installedTagKey) ?? ""
         let ts = UserDefaults.standard.double(forKey: Self.lastCheckKey)
         self.lastCheckDate = ts > 0 ? Date(timeIntervalSince1970: ts) : nil
+        super.init()
         rescheduleTimer()
     }
 
@@ -75,7 +87,7 @@ final class UpdateService: ObservableObject {
         isChecking = true
         defer { isChecking = false }
 
-        statusMessage = "正在连接 GitHub 检查 context-dot-dev/blood-browser…"
+        statusMessage = "正在通过 HTTPS 检查 GitHub Release…"
         guard let url = URL(string: repoAPI) else { return }
 
         var request = URLRequest(url: url)
@@ -111,6 +123,8 @@ final class UpdateService: ObservableObject {
     func installRelease(_ release: GitHubReleaseInfo, engine: BloodEngineService) async {
         guard !isDownloading else { return }
         isDownloading = true
+        downloadProgress = 0.0
+        downloadDetail = "正在准备下载…"
         defer { isDownloading = false }
 
         let asset = release.assets.first { item in
@@ -121,42 +135,43 @@ final class UpdateService: ObservableObject {
         }
 
         guard let targetAsset = asset,
-              let downloadURL = URL(string: targetAsset.browserDownloadURL) else {
-            statusMessage = "未在 \(release.tagName) 中找到 macOS arm64 预编译文件。"
+              let downloadURL = URL(string: targetAsset.browserDownloadURL),
+              downloadURL.scheme?.lowercased() == "https",
+              let host = downloadURL.host?.lowercased(),
+              allowedHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else {
+            statusMessage = "安全拦截：下载地址不在受信任的 GitHub HTTPS 域名内，或未找到 arm64 资产。"
+            downloadDetail = ""
             return
         }
 
         statusMessage = "正在下载 \(targetAsset.name)…"
         do {
-            let (tempURL, response) = try await URLSession.shared.download(from: downloadURL)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                statusMessage = "下载失败：服务器返回异常"
-                return
-            }
+            let tempURL = try await downloadWithProgress(from: downloadURL)
+            downloadProgress = 0.90
+            downloadDetail = "正在解压与校验二进制完整性…"
 
             let fm = FileManager.default
             let dest = storage.localBloodBinaryURL
             engine.stopDaemon()
 
             let lower = targetAsset.name.lowercased()
-            let isGzipMagic = hasGzipMagicBytes(at: tempURL)
-
             if lower.hasSuffix(".tar.gz") || lower.hasSuffix(".tgz") {
                 try extractTarGzAndInstall(archiveURL: tempURL, destinationBinary: dest)
             } else if lower.hasSuffix(".zip") {
                 try extractZipAndInstall(archiveURL: tempURL, destinationBinary: dest)
-            } else if lower.hasSuffix(".gz") || isGzipMagic {
+            } else if lower.hasSuffix(".gz") || hasGzipMagicBytes(at: tempURL) {
                 try extractSingleGzipAndInstall(archiveURL: tempURL, destinationBinary: dest)
             } else {
                 if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
                 try fm.moveItem(at: tempURL, to: dest)
             }
 
-            // 二次保险：如果解压后仍以 gzip 魔数开头则报错避免覆盖坏文件
-            if hasGzipMagicBytes(at: dest) {
-                throw NSError(domain: "UpdateService", code: 4, userInfo: [NSLocalizedDescriptionKey: "下载文件仍为压缩态，解压失败。"])
+            // 安全性校验：必须为未压缩的 Mach-O 64-bit 可执行文件
+            guard isMachOBinary(at: dest) else {
+                throw NSError(domain: "UpdateService", code: 6, userInfo: [NSLocalizedDescriptionKey: "安全校验失败：解压后不是有效的 macOS 可执行文件"])
             }
 
+            let sha = sha256Short(of: dest)
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dest.path)
             removeQuarantine(path: dest.path)
 
@@ -165,19 +180,69 @@ final class UpdateService: ObservableObject {
             if engine.installedVersion == "已安装" || engine.installedVersion.isEmpty {
                 engine.installedVersion = release.tagName
             }
+
+            downloadProgress = 1.0
+            downloadDetail = "SHA-256: \(sha)… · 正在自动重启内核"
+            statusMessage = "已更新至 \(release.tagName)，正在自动重启后端内核…"
+
+            // 自动重启后端进程并通知浏览器刷新活动标签页
             engine.restartDaemon()
-            statusMessage = "已成功集成更新：\(release.tagName)"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                self?.onKernelUpdated?()
+                self?.statusMessage = "已更新至 \(release.tagName) 并完成自动重启"
+                self?.downloadDetail = "校验通过 (SHA-256: \(sha)…)"
+            }
         } catch {
+            downloadProgress = 0.0
+            downloadDetail = ""
             statusMessage = "安装更新失败：\(error.localizedDescription)"
         }
     }
 
+    private func downloadWithProgress(from url: URL) async throws -> URL {
+        let delegate = DownloadProgressDelegate { [weak self] progress, written, expected in
+            Task { @MainActor in
+                self?.downloadProgress = min(0.88, max(0.02, progress * 0.88))
+                let wMB = Double(written) / 1_048_576.0
+                if expected > 0 {
+                    let tMB = Double(expected) / 1_048_576.0
+                    self?.downloadDetail = String(format: "%.1f / %.1f MB (%.0f%%)", wMB, tMB, progress * 100)
+                } else {
+                    self?.downloadDetail = String(format: "已下载 %.1f MB", wMB)
+                }
+            }
+        }
+        let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+        return try await withCheckedThrowingContinuation { continuation in
+            delegate.onComplete = { result in
+                continuation.resume(with: result)
+                session.finishTasksAndInvalidate()
+            }
+            session.downloadTask(with: url).resume()
+        }
+    }
+
     private func hasGzipMagicBytes(at url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? handle.close() }
-        let bytes = try? handle.read(upToCount: 2)
-        guard let b = bytes, b.count == 2 else { return false }
+        guard let h = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? h.close() }
+        guard let b = try? h.read(upToCount: 2), b.count == 2 else { return false }
         return b[0] == 0x1f && b[1] == 0x8b
+    }
+
+    private func isMachOBinary(at url: URL) -> Bool {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? h.close() }
+        guard let b = try? h.read(upToCount: 4), b.count == 4 else { return false }
+        // Mach-O 64-bit little-endian: CF FA ED FE (or fat binary CA FE BA BE)
+        let isMachO64 = (b[0] == 0xCF && b[1] == 0xFA && b[2] == 0xED && b[3] == 0xFE)
+        let isFat = (b[0] == 0xCA && b[1] == 0xFE && b[2] == 0xBA && b[3] == 0xBE)
+        return isMachO64 || isFat
+    }
+
+    private func sha256Short(of url: URL) -> String {
+        guard let data = try? Data(contentsOf: url) else { return "unknown" }
+        let digest = SHA256.hash(data: data)
+        return digest.prefix(6).map { String(format: "%02x", $0) }.joined()
     }
 
     private func extractSingleGzipAndInstall(archiveURL: URL, destinationBinary: URL) throws {
@@ -214,7 +279,7 @@ final class UpdateService: ObservableObject {
         tar.waitUntilExit()
 
         guard let found = findBinary(in: staging) else {
-            throw NSError(domain: "UpdateService", code: 2, userInfo: [NSLocalizedDescriptionKey: "压缩包中未找到 blood-browser 可执行文件"])
+            throw NSError(domain: "UpdateService", code: 2, userInfo: [NSLocalizedDescriptionKey: "压缩包中未找到 blood-browser"])
         }
         try replaceFile(from: found, to: destinationBinary)
     }
@@ -231,7 +296,7 @@ final class UpdateService: ObservableObject {
         unzip.waitUntilExit()
 
         guard let found = findBinary(in: staging) else {
-            throw NSError(domain: "UpdateService", code: 3, userInfo: [NSLocalizedDescriptionKey: "ZIP 中未找到 blood-browser 可执行文件"])
+            throw NSError(domain: "UpdateService", code: 3, userInfo: [NSLocalizedDescriptionKey: "ZIP 中未找到 blood-browser"])
         }
         try replaceFile(from: found, to: destinationBinary)
     }
@@ -248,9 +313,7 @@ final class UpdateService: ObservableObject {
 
     private func replaceFile(from source: URL, to destination: URL) throws {
         let fm = FileManager.default
-        if fm.fileExists(atPath: destination.path) {
-            try fm.removeItem(at: destination)
-        }
+        if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
         try fm.copyItem(at: source, to: destination)
     }
 
@@ -260,5 +323,43 @@ final class UpdateService: ObservableObject {
         proc.arguments = ["-d", "com.apple.quarantine", path]
         try? proc.run()
         proc.waitUntilExit()
+    }
+}
+
+private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate {
+    private let onProgress: (Double, Int64, Int64) -> Void
+    var onComplete: ((Result<URL, Error>) -> Void)?
+    private var savedTempURL: URL?
+
+    init(onProgress: @escaping (Double, Int64, Int64) -> Void) {
+        self.onProgress = onProgress
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        let ratio = totalBytesExpectedToWrite > 0 ? Double(totalBytesWritten) / Double(totalBytesExpectedToWrite) : 0.35
+        onProgress(ratio, totalBytesWritten, totalBytesExpectedToWrite)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("blood-dl-\(UUID().uuidString)")
+        do {
+            try FileManager.default.copyItem(at: location, to: dest)
+            savedTempURL = dest
+        } catch {
+            onComplete?(.failure(error))
+            onComplete = nil
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let finish = onComplete else { return }
+        onComplete = nil
+        if let error {
+            finish(.failure(error))
+        } else if let url = savedTempURL {
+            finish(.success(url))
+        } else {
+            finish(.failure(NSError(domain: "UpdateService", code: 9, userInfo: [NSLocalizedDescriptionKey: "下载文件为空"])))
+        }
     }
 }

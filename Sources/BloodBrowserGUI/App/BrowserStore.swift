@@ -1,39 +1,99 @@
 import Foundation
 import SwiftUI
+import WebKit
 
 @MainActor
 final class BrowserStore: ObservableObject {
     @Published var tabs: [BrowserTab] = []
-    @Published var selectedTabID: UUID?
+    @Published var selectedTabID: UUID? {
+        didSet {
+            if let id = selectedTabID {
+                UserDefaults.standard.set(id.uuidString, forKey: Self.activeTabKey)
+            }
+        }
+    }
     @Published var addressBarText: String = ""
-    @Published var layoutStyle: TabLayoutStyle = .sidebar
+    @Published var layoutStyle: TabLayoutStyle {
+        didSet { UserDefaults.standard.set(layoutStyle.rawValue, forKey: Self.layoutKey) }
+    }
+    @Published var searchEnginePreset: SearchEnginePreset {
+        didSet { UserDefaults.standard.set(searchEnginePreset.rawValue, forKey: Self.searchPresetKey) }
+    }
+    @Published var customSearchTemplate: String {
+        didSet { UserDefaults.standard.set(customSearchTemplate, forKey: Self.customSearchKey) }
+    }
     @Published var bookmarks: [BookmarkItem] = []
     @Published var history: [HistoryEntry] = []
 
     @Published var showBookmarksPanel = false
     @Published var showHistoryPanel = false
     @Published var showExtensionsPanel = false
+    @Published var showPasswordsPanel = false
     @Published var showSettingsSheet = false
     @Published var showQuickSwitcher = false
-    @Published var showFindBar = false
-    @Published var findText = ""
-    @Published var searchEngineTemplate = "https://duckduckgo.com/?q=%s"
 
     let engine = BloodEngineService()
     let updater = UpdateService()
     let extensions = ExtensionManager()
+    let vault = PasswordVaultService()
     private let storage = StorageService.shared
 
+    private static let layoutKey = "pref.layoutStyle"
+    private static let searchPresetKey = "pref.searchPreset"
+    private static let customSearchKey = "pref.customSearchTemplate"
+    private static let activeTabKey = "session.activeTabID"
+
+    var effectiveSearchTemplate: String {
+        if let presetURL = searchEnginePreset.template {
+            return presetURL
+        }
+        let custom = customSearchTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
+        return custom.isEmpty ? "https://www.google.com/search?q=%s" : custom
+    }
+
     init() {
+        let savedLayout = UserDefaults.standard.string(forKey: Self.layoutKey) ?? TabLayoutStyle.sidebar.rawValue
+        layoutStyle = TabLayoutStyle(rawValue: savedLayout) ?? .sidebar
+
+        let savedPreset = UserDefaults.standard.string(forKey: Self.searchPresetKey) ?? SearchEnginePreset.google.rawValue
+        searchEnginePreset = SearchEnginePreset(rawValue: savedPreset) ?? .google
+
+        customSearchTemplate = UserDefaults.standard.string(forKey: Self.customSearchKey) ?? "https://www.google.com/search?q=%s"
+
         bookmarks = storage.loadBookmarks()
         history = storage.loadHistory()
-        let first = BrowserTab(urlString: "blood://start", title: "起始页", engineMode: .blood)
-        tabs = [first]
-        selectedTabID = first.id
-        addressBarText = ""
+
+        // 恢复上次关闭前的标签页会话
+        let savedTabs = storage.loadTabs()
+        if savedTabs.isEmpty {
+            let first = BrowserTab(urlString: "blood://start", title: "起始页", engineMode: .webkit)
+            tabs = [first]
+            selectedTabID = first.id
+            addressBarText = ""
+        } else {
+            tabs = savedTabs.map { p in
+                let t = BrowserTab(id: p.id, urlString: p.urlString, title: p.title, isPinned: p.isPinned, engineMode: p.engineMode)
+                return t
+            }
+            if let rawID = UserDefaults.standard.string(forKey: Self.activeTabKey),
+               let uuid = UUID(uuidString: rawID),
+               tabs.contains(where: { $0.id == uuid }) {
+                selectedTabID = uuid
+            } else {
+                selectedTabID = tabs.first?.id
+            }
+            addressBarText = (activeTab?.isStartPage == true) ? "" : (activeTab?.urlString ?? "")
+        }
+
+        updater.onKernelUpdated = { [weak self] in
+            self?.reloadActiveTab()
+        }
 
         Task {
             await engine.refreshVersion()
+            if !updater.installedReleaseTag.isEmpty && (engine.installedVersion == "已安装" || engine.installedVersion.isEmpty) {
+                engine.installedVersion = updater.installedReleaseTag
+            }
             engine.startDaemonIfNeeded()
             updater.performStartupCheckIfDue(engine: engine)
         }
@@ -47,19 +107,18 @@ final class BrowserStore: ObservableObject {
     func selectTab(_ id: UUID) {
         selectedTabID = id
         if let tab = tabs.first(where: { $0.id == id }) {
-            addressBarText = tab.urlString
+            addressBarText = tab.isStartPage ? "" : tab.urlString
         }
     }
 
-    func newTab(url: String = "blood://start", engineMode: EngineMode = .blood) {
-        let tab = BrowserTab(urlString: url, title: "新标签页", engineMode: engineMode)
+    func newTab(url: String = "blood://start", engineMode: EngineMode = .webkit) {
+        let tab = BrowserTab(urlString: url, title: url == "blood://start" ? "起始页" : "新标签页", engineMode: engineMode)
         tabs.append(tab)
         selectedTabID = tab.id
-        addressBarText = url
+        addressBarText = url == "blood://start" ? "" : url
+        storage.saveTabs(tabs)
         if url != "blood://start" {
-            Task {
-                await loadTabContent(tabID: tab.id, urlString: url, recordHistory: false)
-            }
+            Task { await loadTabContent(tabID: tab.id, urlString: url, recordHistory: false) }
         }
     }
 
@@ -70,16 +129,12 @@ final class BrowserStore: ObservableObject {
         tabs[idx].isLoading = false
         tabs[idx].lastError = nil
         addressBarText = ""
+        storage.saveTabs(tabs)
     }
 
     func closeTab(_ id: UUID) {
         guard tabs.count > 1 else {
-            // 至少保留一个标签页
-            if let idx = tabs.firstIndex(where: { $0.id == id }) {
-                tabs[idx].urlString = "https://example.com"
-                tabs[idx].title = "新标签页"
-                addressBarText = "https://example.com"
-            }
+            goHome()
             return
         }
         guard let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
@@ -88,74 +143,63 @@ final class BrowserStore: ObservableObject {
             let nextIdx = max(0, idx - 1)
             selectTab(tabs[nextIdx].id)
         }
+        storage.saveTabs(tabs)
     }
 
     func togglePin(_ id: UUID) {
         guard let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
         tabs[idx].isPinned.toggle()
         tabs.sort { $0.isPinned && !$1.isPinned }
+        storage.saveTabs(tabs)
     }
 
     func toggleEngineModeForActiveTab() {
-        guard let id = activeTab?.id,
-              let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
+        guard let id = activeTab?.id, let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
         tabs[idx].engineMode = (tabs[idx].engineMode == .blood) ? .webkit : .blood
         let url = tabs[idx].urlString
-        Task {
-            await loadTabContent(tabID: id, urlString: url, recordHistory: false)
+        storage.saveTabs(tabs)
+        if url != "blood://start" {
+            Task { await loadTabContent(tabID: id, urlString: url, recordHistory: false) }
         }
     }
 
     func setDisplayMode(_ mode: RenderDisplayMode) {
-        guard let id = activeTab?.id,
-              let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
+        guard let id = activeTab?.id, let idx = tabs.firstIndex(where: { $0.id == id }) else { return }
         tabs[idx].displayMode = mode
     }
 
     func navigateActiveTab(input: String) {
         let resolved = normalizeOmniboxInput(input)
-        addressBarText = resolved
+        addressBarText = resolved == "blood://start" ? "" : resolved
         guard let id = activeTab?.id else { return }
-        Task {
-            await loadTabContent(tabID: id, urlString: resolved, recordHistory: true)
-        }
+        Task { await loadTabContent(tabID: id, urlString: resolved, recordHistory: true) }
     }
 
     func reloadActiveTab() {
-        guard let tab = activeTab else { return }
-        Task {
-            await loadTabContent(tabID: tab.id, urlString: tab.urlString, recordHistory: false)
-        }
+        guard let tab = activeTab, !tab.isStartPage else { return }
+        Task { await loadTabContent(tabID: tab.id, urlString: tab.urlString, recordHistory: false) }
     }
 
     func goBack() {
-        guard let id = activeTab?.id,
-              let idx = tabs.firstIndex(where: { $0.id == id }),
-              tabs[idx].canGoBack else { return }
+        guard let id = activeTab?.id, let idx = tabs.firstIndex(where: { $0.id == id }), tabs[idx].canGoBack else { return }
         tabs[idx].historyIndex -= 1
         let target = tabs[idx].historyStack[tabs[idx].historyIndex]
-        addressBarText = target
-        Task {
-            await loadTabContent(tabID: id, urlString: target, recordHistory: false, pushHistory: false)
-        }
+        addressBarText = target == "blood://start" ? "" : target
+        Task { await loadTabContent(tabID: id, urlString: target, recordHistory: false, pushHistory: false) }
     }
 
     func goForward() {
-        guard let id = activeTab?.id,
-              let idx = tabs.firstIndex(where: { $0.id == id }),
-              tabs[idx].canGoForward else { return }
+        guard let id = activeTab?.id, let idx = tabs.firstIndex(where: { $0.id == id }), tabs[idx].canGoForward else { return }
         tabs[idx].historyIndex += 1
         let target = tabs[idx].historyStack[tabs[idx].historyIndex]
-        addressBarText = target
-        Task {
-            await loadTabContent(tabID: id, urlString: target, recordHistory: false, pushHistory: false)
-        }
+        addressBarText = target == "blood://start" ? "" : target
+        Task { await loadTabContent(tabID: id, urlString: target, recordHistory: false, pushHistory: false) }
     }
 
     func addBookmarkForActiveTab() {
-        guard let tab = activeTab else { return }
+        guard let tab = activeTab, !tab.isStartPage else { return }
         if bookmarks.contains(where: { $0.url == tab.urlString }) { return }
-        bookmarks.insert(BookmarkItem(title: tab.title, url: tab.urlString), at: 0)
+        bookmarks.insert(BookmarkItem(title: tab.title, url: tab.urlString, showOnStartPage: true), at: 0)
         storage.saveBookmarks(bookmarks)
     }
 
@@ -167,6 +211,16 @@ final class BrowserStore: ObservableObject {
     func clearHistory() {
         history.removeAll()
         storage.saveHistory(history)
+    }
+
+    func clearCookiesAndCache(completion: @escaping () -> Void) {
+        let store = WKWebsiteDataStore.default()
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        store.fetchDataRecords(ofTypes: types) { records in
+            store.removeData(ofTypes: types, for: records) {
+                DispatchQueue.main.async { completion() }
+            }
+        }
     }
 
     private func loadTabContent(
@@ -191,7 +245,8 @@ final class BrowserStore: ObservableObject {
             }
         }
 
-        let mode = tabs[idx].engineMode
+        storage.saveTabs(tabs)
+
         if urlString == "blood://start" {
             if let i = tabs.firstIndex(where: { $0.id == tabID }) {
                 tabs[i].title = "起始页"
@@ -199,6 +254,8 @@ final class BrowserStore: ObservableObject {
             }
             return
         }
+
+        let mode = tabs[idx].engineMode
         if mode == .blood {
             do {
                 let rawHTML = try await engine.fetchHTML(url: urlString)
@@ -207,9 +264,8 @@ final class BrowserStore: ObservableObject {
                     tabs[i].title = extractTitle(from: rawHTML) ?? (URL(string: urlString)?.host ?? urlString)
                     tabs[i].markdownContent = stripToReadableText(rawHTML)
                     tabs[i].isLoading = false
-                    if recordHistory {
-                        appendHistory(title: tabs[i].title, url: urlString)
-                    }
+                    storage.saveTabs(tabs)
+                    if recordHistory { appendHistory(title: tabs[i].title, url: urlString) }
                 }
             } catch {
                 if let i = tabs.firstIndex(where: { $0.id == tabID }) {
@@ -218,13 +274,11 @@ final class BrowserStore: ObservableObject {
                 }
             }
         } else {
-            // WebKit 模式由 WebContentView 直接加载
             if let i = tabs.firstIndex(where: { $0.id == tabID }) {
                 tabs[i].title = URL(string: urlString)?.host ?? urlString
                 tabs[i].isLoading = false
-                if recordHistory {
-                    appendHistory(title: tabs[i].title, url: urlString)
-                }
+                storage.saveTabs(tabs)
+                if recordHistory { appendHistory(title: tabs[i].title, url: urlString) }
             }
         }
     }
@@ -236,15 +290,11 @@ final class BrowserStore: ObservableObject {
 
     private func normalizeOmniboxInput(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "https://example.com" }
-        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
-            return trimmed
-        }
-        if !trimmed.contains(" ") && trimmed.contains(".") {
-            return "https://\(trimmed)"
-        }
+        guard !trimmed.isEmpty else { return "blood://start" }
+        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") { return trimmed }
+        if !trimmed.contains(" ") && trimmed.contains(".") { return "https://\(trimmed)" }
         let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
-        return searchEngineTemplate.replacingOccurrences(of: "%s", with: encoded)
+        return effectiveSearchTemplate.replacingOccurrences(of: "%s", with: encoded)
     }
 
     private func extractTitle(from html: String) -> String? {
@@ -259,19 +309,11 @@ final class BrowserStore: ObservableObject {
 
     private func stripToReadableText(_ html: String) -> String {
         var text = html
-        let patterns = [
-            "<script[\\s\\S]*?</script>",
-            "<style[\\s\\S]*?</style>",
-            "<[^>]+>"
-        ]
-        for pattern in patterns {
+        for pattern in ["<script[\\s\\S]*?</script>", "<style[\\s\\S]*?</style>", "<[^>]+>"] {
             if let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) {
                 text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
             }
         }
-        return text
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
+        return text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
 }

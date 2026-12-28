@@ -22,11 +22,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BloodBrowser-arm64-dmg
-          path: dist/BloodBrowser-v2.2-arm64.dmg
+          path: dist/BloodBrowser-v2.3-arm64.dmg
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/BloodBrowser-v2.2-arm64.dmg
+          files: dist/BloodBrowser-v2.3-arm64.dmg
           generate_release_notes: true

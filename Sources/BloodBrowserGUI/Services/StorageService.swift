@@ -8,6 +8,7 @@ final class StorageService {
     let extensionsDirectoryURL: URL
     let bookmarksURL: URL
     let historyURL: URL
+    let tabsURL: URL
     let installedExtensionStateURL: URL
 
     private init() {
@@ -18,10 +19,11 @@ final class StorageService {
         extensionsDirectoryURL = appSupportURL.appendingPathComponent("Extensions", isDirectory: true)
         bookmarksURL = appSupportURL.appendingPathComponent("bookmarks.json")
         historyURL = appSupportURL.appendingPathComponent("history.json")
+        tabsURL = appSupportURL.appendingPathComponent("tabs.json")
         installedExtensionStateURL = appSupportURL.appendingPathComponent("extensions.json")
 
         for dir in [appSupportURL, binDirectoryURL, extensionsDirectoryURL] {
-            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         }
     }
 
@@ -31,8 +33,9 @@ final class StorageService {
 
     func loadBookmarks() -> [BookmarkItem] {
         load(from: bookmarksURL, defaultValue: [
-            BookmarkItem(title: "Example", url: "https://example.com"),
-            BookmarkItem(title: "Blood Browser GitHub", url: "https://github.com/context-dot-dev/blood-browser")
+            BookmarkItem(title: "GitHub", url: "https://github.com", showOnStartPage: true),
+            BookmarkItem(title: "Google", url: "https://www.google.com", showOnStartPage: true),
+            BookmarkItem(title: "Blood Browser", url: "https://github.com/context-dot-dev/blood-browser", showOnStartPage: true)
         ])
     }
 
@@ -46,6 +49,17 @@ final class StorageService {
 
     func saveHistory(_ items: [HistoryEntry]) {
         save(Array(items.prefix(500)), to: historyURL)
+    }
+
+    func loadTabs() -> [PersistedTab] {
+        load(from: tabsURL, defaultValue: [])
+    }
+
+    func saveTabs(_ tabs: [BrowserTab]) {
+        let payload = tabs.map {
+            PersistedTab(id: $0.id, urlString: $0.urlString, title: $0.title, isPinned: $0.isPinned, engineMode: $0.engineMode)
+        }
+        save(payload, to: tabsURL)
     }
 
     func loadExtensions() -> [BrowserExtension] {
@@ -69,6 +83,7 @@ final class StorageService {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? encoder.encode(value) {
             try? data.write(to: url, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         }
     }
 }
