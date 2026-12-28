@@ -14,8 +14,20 @@ final class BrowserStore: ObservableObject {
     }
     @Published var addressBarText: String = ""
     @Published var layoutStyle: TabLayoutStyle {
-        didSet { UserDefaults.standard.set(layoutStyle.rawValue, forKey: Self.layoutKey) }
+        didSet {
+            UserDefaults.standard.set(layoutStyle.rawValue, forKey: Self.layoutKey)
+            expandChrome()
+        }
     }
+    @Published var autoCollapseChrome: Bool {
+        didSet {
+            UserDefaults.standard.set(autoCollapseChrome, forKey: Self.autoCollapseKey)
+            if !autoCollapseChrome { expandChrome() }
+        }
+    }
+    @Published var isChromeCollapsed: Bool = false
+    @Published var bubbleHasContentUnderneath: Bool = false
+    @Published var bubbleTucked: Bool = false
     @Published var searchEnginePreset: SearchEnginePreset {
         didSet { UserDefaults.standard.set(searchEnginePreset.rawValue, forKey: Self.searchPresetKey) }
     }
@@ -42,6 +54,7 @@ final class BrowserStore: ObservableObject {
     private static let searchPresetKey = "pref.searchPreset"
     private static let customSearchKey = "pref.customSearchTemplate"
     private static let activeTabKey = "session.activeTabID"
+    private static let autoCollapseKey = "pref.autoCollapseChrome"
 
     var effectiveSearchTemplate: String {
         if let presetURL = searchEnginePreset.template {
@@ -54,6 +67,7 @@ final class BrowserStore: ObservableObject {
     init() {
         let savedLayout = UserDefaults.standard.string(forKey: Self.layoutKey) ?? TabLayoutStyle.sidebar.rawValue
         layoutStyle = TabLayoutStyle(rawValue: savedLayout) ?? .sidebar
+        autoCollapseChrome = UserDefaults.standard.object(forKey: Self.autoCollapseKey) as? Bool ?? true
 
         let savedPreset = UserDefaults.standard.string(forKey: Self.searchPresetKey) ?? SearchEnginePreset.google.rawValue
         searchEnginePreset = SearchEnginePreset(rawValue: savedPreset) ?? .google
@@ -104,10 +118,25 @@ final class BrowserStore: ObservableObject {
         return tabs.first { $0.id == id } ?? tabs.first
     }
 
+    func collapseChrome() {
+        guard autoCollapseChrome, activeTab?.isStartPage == false, activeTab?.lastError == nil else { return }
+        if !isChromeCollapsed {
+            isChromeCollapsed = true
+        }
+    }
+
+    func expandChrome() {
+        bubbleTucked = false
+        if isChromeCollapsed {
+            isChromeCollapsed = false
+        }
+    }
+
     func selectTab(_ id: UUID) {
         selectedTabID = id
         if let tab = tabs.first(where: { $0.id == id }) {
             addressBarText = tab.isStartPage ? "" : tab.urlString
+            if tab.isStartPage { expandChrome() }
         }
     }
 
@@ -129,6 +158,7 @@ final class BrowserStore: ObservableObject {
         tabs[idx].isLoading = false
         tabs[idx].lastError = nil
         addressBarText = ""
+        expandChrome()
         storage.saveTabs(tabs)
     }
 

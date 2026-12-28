@@ -24,6 +24,10 @@ struct ContentView: View {
     @EnvironmentObject var store: BrowserStore
     @State private var sidebarVisible = true
 
+    private var shouldShowCollapsedBubble: Bool {
+        store.isChromeCollapsed && store.activeTab?.isStartPage == false && store.activeTab?.lastError == nil
+    }
+
     var body: some View {
         ZStack {
             // Soft desktop-tinted translucent shell
@@ -31,7 +35,7 @@ struct ContentView: View {
                 .ignoresSafeArea()
 
             HStack(spacing: 0) {
-                if store.layoutStyle == .sidebar && sidebarVisible {
+                if store.layoutStyle == .sidebar && sidebarVisible && !shouldShowCollapsedBubble {
                     RefinedSidebarView(sidebarVisible: $sidebarVisible)
                         .frame(width: 232)
                         .transition(.move(edge: .leading).combined(with: .opacity))
@@ -39,32 +43,45 @@ struct ContentView: View {
 
                 // Frameless inset floating page canvas
                 VStack(spacing: 0) {
-                    if store.layoutStyle == .top {
+                    if store.layoutStyle == .top && !shouldShowCollapsedBubble {
                         RefinedTopTabsBar()
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
-                    FloatingCanvasHeader(sidebarVisible: $sidebarVisible)
-                        .padding(.horizontal, 12)
-                        .padding(.top, store.layoutStyle == .top ? 4 : 10)
-                        .padding(.bottom, 8)
+                    if !(store.layoutStyle == .top && shouldShowCollapsedBubble) {
+                        FloatingCanvasHeader(sidebarVisible: $sidebarVisible)
+                            .padding(.horizontal, 12)
+                            .padding(.top, store.layoutStyle == .top ? 4 : 10)
+                            .padding(.bottom, 8)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
 
                     ZStack {
                         MainViewportView()
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(nsColor: .windowBackgroundColor))
-                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: shouldShowCollapsedBubble ? 10 : 13, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        RoundedRectangle(cornerRadius: shouldShowCollapsedBubble ? 10 : 13, style: .continuous)
                             .stroke(Color.primary.opacity(0.08), lineWidth: 0.7)
                     )
                     .shadow(color: Color.black.opacity(0.09), radius: 14, x: 0, y: 4)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 10)
+                    .padding(.horizontal, shouldShowCollapsedBubble ? 6 : 10)
+                    .padding(.top, (store.layoutStyle == .top && shouldShowCollapsedBubble) ? 6 : 0)
+                    .padding(.bottom, shouldShowCollapsedBubble ? 6 : 10)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .animation(.spring(response: 0.34, dampingFraction: 0.84), value: shouldShowCollapsedBubble)
+
+            // Floating Liquid Glass bubble when chrome is collapsed
+            if shouldShowCollapsedBubble {
+                CollapsedChromeBubbleOverlay()
+                    .transition(.scale(scale: 0.65).combined(with: .opacity))
+            }
         }
+        .animation(.spring(response: 0.34, dampingFraction: 0.84), value: shouldShowCollapsedBubble)
         .sheet(isPresented: $store.showSettingsSheet) {
             SettingsSheetView()
                 .environmentObject(store)
@@ -637,12 +654,27 @@ struct MainViewportView: View {
                 case .visual:
                     WebContentView(
                         tab: tab,
-                        extensionPayload: store.extensions.buildInjectionPayload(for: tab.urlString)
-                    ) { newTitle in
-                        if let i = store.tabs.firstIndex(where: { $0.id == tab.id }) {
-                            store.tabs[i].title = newTitle
+                        layoutStyle: store.layoutStyle,
+                        autoCollapseEnabled: store.autoCollapseChrome,
+                        extensionPayload: store.extensions.buildInjectionPayload(for: tab.urlString),
+                        onTitleChange: { newTitle in
+                            if let i = store.tabs.firstIndex(where: { $0.id == tab.id }) {
+                                store.tabs[i].title = newTitle
+                            }
+                        },
+                        onChromeEvent: { event in
+                            switch event {
+                            case .collapse:
+                                store.collapseChrome()
+                            case .expand:
+                                store.expandChrome()
+                            case .underlap(let hit):
+                                if store.bubbleHasContentUnderneath != hit {
+                                    store.bubbleHasContentUnderneath = hit
+                                }
+                            }
                         }
-                    }
+                    )
                 case .reader:
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
@@ -669,5 +701,129 @@ struct MainViewportView: View {
                 }
             }
         }
+    }
+}
+
+
+// MARK: - Smart Collapsing Liquid Glass Bubble
+/// Top mode: docks smoothly at top-left (clearing macOS traffic lights).
+/// Arc / Sidebar mode: docks smoothly at bottom-left.
+/// Hover briefly (0.18s) expands chrome back and shifts canvas away;
+/// whispers transparent when text sits underneath and supports drag/tuck to never block clicks.
+struct CollapsedChromeBubbleOverlay: View {
+    @EnvironmentObject var store: BrowserStore
+    @State private var isHovering = false
+    @State private var hoverWorkItem: DispatchWorkItem?
+    @State private var dragOffset: CGSize = .zero
+
+    private var alignment: Alignment {
+        store.layoutStyle == .top ? .topLeading : .bottomLeading
+    }
+
+    private var idleOpacity: Double {
+        if isHovering { return 1.0 }
+        return store.bubbleHasContentUnderneath ? 0.28 : 0.90
+    }
+
+    var body: some View {
+        ZStack(alignment: alignment) {
+            Color.clear
+            if store.bubbleTucked {
+                // Ultra-thin edge sliver when user tucks the bubble aside to read/click text underneath
+                Capsule()
+                    .fill(Color(red: 0.88, green: 0.31, blue: 0.24).opacity(isHovering ? 0.95 : 0.45))
+                    .frame(width: store.layoutStyle == .top ? 36 : 8, height: store.layoutStyle == .top ? 8 : 36)
+                    .padding(.leading, store.layoutStyle == .top ? 82 : 6)
+                    .padding(.top, store.layoutStyle == .top ? 8 : 0)
+                    .padding(.bottom, store.layoutStyle == .top ? 0 : 28)
+                    .onHover { hovering in
+                        isHovering = hovering
+                        if hovering {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                store.bubbleTucked = false
+                            }
+                        }
+                    }
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                            store.expandChrome()
+                        }
+                    }
+                    .help("悬停或点击恢复气泡 / 状态栏")
+            } else {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(Color(red: 0.88, green: 0.31, blue: 0.24))
+                        .frame(width: 7, height: 7)
+                    Text("Hydrogen")
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    Image(systemName: store.layoutStyle == .top ? "chevron.down" : "sidebar.left")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .macLiquidGlass(in: Capsule(), interactive: true)
+                .shadow(color: Color.black.opacity(store.bubbleHasContentUnderneath && !isHovering ? 0.04 : 0.14), radius: 10, x: 0, y: 4)
+                .opacity(idleOpacity)
+                .scaleEffect(isHovering ? 1.04 : 1.0)
+                .offset(dragOffset)
+                .animation(.easeInOut(duration: 0.22), value: idleOpacity)
+                .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isHovering)
+                .padding(.leading, store.layoutStyle == .top ? 76 : 16)
+                .padding(.top, store.layoutStyle == .top ? 10 : 0)
+                .padding(.bottom, store.layoutStyle == .top ? 0 : 16)
+                .onHover { hovering in
+                    isHovering = hovering
+                    hoverWorkItem?.cancel()
+                    if hovering {
+                        let work = DispatchWorkItem {
+                            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                                dragOffset = .zero
+                                store.expandChrome()
+                            }
+                        }
+                        hoverWorkItem = work
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
+                    }
+                }
+                .onTapGesture {
+                    hoverWorkItem?.cancel()
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        dragOffset = .zero
+                        store.expandChrome()
+                    }
+                }
+                .gesture(
+                    DragGesture()
+                        .onChanged { value in
+                            hoverWorkItem?.cancel()
+                            dragOffset = value.translation
+                        }
+                )
+                .contextMenu {
+                    Button("展开状态栏") {
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                            dragOffset = .zero
+                            store.expandChrome()
+                        }
+                    }
+                    Button("临时贴边隐藏（不挡下方文字）") {
+                        hoverWorkItem?.cancel()
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                            store.bubbleTucked = true
+                        }
+                    }
+                    Divider()
+                    Button("关闭自动微缩状态栏") {
+                        store.autoCollapseChrome = false
+                    }
+                }
+                .help("轻放鼠标展开状态栏 · 可拖动移开 · 右键可贴边隐藏不挡文字")
+            }
+        }
+        .allowsHitTesting(true)
     }
 }

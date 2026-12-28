@@ -28,6 +28,8 @@ struct SettingsSheetView: View {
                         }
                     }
 
+                    Toggle("下滑或深挖页面时自动微缩状态栏为角落气泡", isOn: $store.autoCollapseChrome)
+
                     Picker("默认搜索引擎", selection: $store.searchEnginePreset) {
                         ForEach(SearchEnginePreset.allCases) { preset in
                             Text(preset.label).tag(preset)
