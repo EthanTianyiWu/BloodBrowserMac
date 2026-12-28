@@ -1,4 +1,4 @@
-# Hydrogen (macOS Apple Silicon)
+# Hydrogen (macOS Apple Silicon) ([中文](README_CN.md))
 
 > Hydrogen — A lightweight, fast, clean, and thoughtfully designed browser with extra safety and comfort, built to please your heart.
 
